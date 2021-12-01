@@ -451,6 +451,11 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 		whitespace += fr.whitespace;
 	}
 
+	if (files == 0) {
+		std::cout << "Nothing found." << std::endl;
+		return;
+	}
+
 	std::cout << "Results for " << arg << ":" << std::endl;
 	std::cout << "  Scanned " << unique_files << " unique files (" << files << " total)" << std::endl;
 
