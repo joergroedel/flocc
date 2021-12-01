@@ -454,7 +454,8 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 	std::cout << "Results for " << arg << ":" << std::endl;
 	std::cout << "  Scanned " << unique_files << " unique files (" << files << " total)" << std::endl;
 
-	print_timing(std::cout, t, unique_files, code + comment + whitespace);
+	if (t)
+		print_timing(std::cout, t, unique_files, code + comment + whitespace);
 
 	std::cout << std::left;
 	std::cout << std::setw(20) << " ";
