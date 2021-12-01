@@ -26,8 +26,8 @@ $(MANPAGE): flocc.pod
 	pod2man -c "Development Tools" -n $(TARGET) -r "$(TARGET) version $(RELEASE)" $+ > $@
 
 install: $(TARGET)
-	install -m 755 $(TARGET) $(BIN_DIR)
-	install -m 644 $(MANPAGE) $(MAN_DIR)/man1/
+	install -D -s -m 755 $(TARGET) $(BIN_DIR)
+	install -D -m 644 $(MANPAGE) $(MAN_DIR)/man1/
 
 userinstall:
 	install -m 755 $(TARGET) ~/bin/
