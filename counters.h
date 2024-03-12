@@ -10,6 +10,7 @@
 #define __COUNTERS_H
 
 #include <string>
+#include <cstdint>
 
 #include "classifier.h"
 
