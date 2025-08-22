@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
 cat > .version.h <<EOF
 #ifndef __VERSION_H
