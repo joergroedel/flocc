@@ -123,10 +123,10 @@ public:
 };
 
 static void fs_count_one(count_pipeline &pipeline, const fs::directory_entry &p,
-                         std::string name)
+                         std::string name, bool detailed)
 {
     auto type = classifile(p.path());
-    if (type == file_type::ignore)
+    if (type == file_type::ignore || (!detailed && type == file_type::unknown))
         return;
     count_work work(std::move(name));
     work.result.type = type;
@@ -147,14 +147,14 @@ static bool ignore_entry(const fs::directory_entry &e)
 	return false;
 }
 
-static void fs_counter(file_list &fl, const char *path, size_t jobs)
+static void fs_counter(file_list &fl, const char *path, size_t jobs, bool detailed)
 {
 	count_pipeline pipeline(fl, jobs);
 	fs::path input = path;
 
 	if (fs::is_regular_file(input)) {
 		fs::directory_entry entry(input);
-		fs_count_one(pipeline, entry, input.string());
+		fs_count_one(pipeline, entry, input.string(), detailed);
 	} else if (fs::is_directory(input)) {
 		std::string::size_type base_len;
 		std::string base_path = path;
@@ -172,7 +172,7 @@ static void fs_counter(file_list &fl, const char *path, size_t jobs)
 				continue;
 			}
 			if (fs::is_regular_file(p))
-				fs_count_one(pipeline, p, p.path().string().substr(base_len));
+				fs_count_one(pipeline, p, p.path().string().substr(base_len), detailed);
 		}
 	} else {
 		throw fs::filesystem_error("File type not supported", input, std::error_code());
@@ -182,6 +182,7 @@ static void fs_counter(file_list &fl, const char *path, size_t jobs)
 
 struct git_walk_cb_data {
     git_repository *repo;
+    bool detailed;
     count_pipeline *pipeline;
     std::map<std::string, bool> seen;
     std::exception_ptr failure;
@@ -203,7 +204,7 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
             return 0;
         std::string name = git_tree_entry_name(entry);
         auto type = classifile(name);
-        if (type == file_type::ignore)
+        if (type == file_type::ignore || (!data.detailed && type == file_type::unknown))
             return 0;
         const git_oid *oid = git_tree_entry_id(entry);
         char hash[GIT_OID_HEXSZ + 1] = {};
@@ -228,7 +229,7 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
     }
 }
 
-static void git_counter(file_list &fl, const char *repo_path, const char *rev, size_t jobs)
+static void git_counter(file_list &fl, const char *repo_path, const char *rev, size_t jobs, bool detailed)
 {
     git_check(git_libgit2_init());
     struct git_shutdown {
@@ -252,6 +253,7 @@ static void git_counter(file_list &fl, const char *repo_path, const char *rev, s
 	count_pipeline pipeline(fl, jobs);
     git_walk_cb_data data;
     data.repo = repo.get();
+    data.detailed = detailed;
     data.pipeline = &pipeline;
     int error = git_tree_walk(tree.get(), GIT_TREEWALK_PRE, git_tree_walker, &data);
     if (data.failure)
@@ -512,9 +514,9 @@ int main(int argc, char **argv)
 		try {
 			record_start(timing);
 			if (use_git)
-				git_counter(fl, repo, a.c_str(), jobs);
+				git_counter(fl, repo, a.c_str(), jobs, json_file != nullptr);
 			else
-				fs_counter(fl, a.c_str(), jobs);
+				fs_counter(fl, a.c_str(), jobs, json_file != nullptr);
 			record_stop(timing);
 		} catch (const fs::filesystem_error& f) {
 			std::cerr << "Can not access path " << f.path1() << std::endl;

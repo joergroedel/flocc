@@ -87,6 +87,14 @@ with tempfile.TemporaryDirectory() as tmp:
         run(*opts, '--repo', 'repo', '--json', 'revisions.json', 'HEAD~1', 'HEAD')
         before, after = json.loads(Path('revisions.json').read_text())
         assert after['Entries']['b.py']['Results'][0]['Code'] == before['Entries']['b.py']['Results'][0]['Code'] + 1
+    Path('unknown-first').mkdir()
+    Path('unknown-first/a.xyz').write_text('int known;\n')
+    Path('unknown-first/b.c').write_text('int known;\n')
+    for opts in jobs:
+        text = run(*opts, '--dump-unknown', 'unknown-first')
+        assert '1 unique files (1 total)' in text and '[.xyz]: 1' in text
+        run(*opts, '--json', 'unknown.json', 'unknown-first')
+        assert len(json.loads(Path('unknown.json').read_text())[0]['Entries']) == 2
     Path('input/nested').mkdir()
     Path('input/nested/child.c').write_text('int child;\n')
     for opts in jobs:

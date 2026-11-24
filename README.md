@@ -35,3 +35,7 @@ the number of workers, for example `flocc -j 4 src`. Traversal, Git object
 lookup, and result accounting remain on the main thread.
 
 Run `make check` for the pool, filesystem, and Git regression checks.
+
+Summary mode classifies unknown files but skips reading their contents;
+only supported files participate in summary duplicate detection. Detailed
+JSON continues to include unknown files and their duplicate relationships.
