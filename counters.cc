@@ -9,103 +9,31 @@
 #include "classifier.h"
 #include "counters.h"
 
-struct ml_comment {
-	const char *start;
-	const char *end;
+#include <cstring>
+
+struct delimiter {
+    const char *text;
+    size_t length;
+    constexpr delimiter() : text(nullptr), length(0) {}
+    template<size_t N>
+    constexpr delimiter(const char (&value)[N]) : text(value), length(N - 1) {}
 };
 
 struct src_spec {
-	struct ml_comment ml_comment;
-	const char *sl_comment[];
+    delimiter start, end, single;
 };
 
-struct src_spec c_spec {
-	.ml_comment = {
-		.start = "/*",
-		.end   = "*/"
-	},
-	.sl_comment = { "//", nullptr },
-};
-
-struct src_spec asm_spec {
-	.ml_comment = {
-		.start = "/*",
-		.end   = "*/"
-	},
-	.sl_comment = { "#", nullptr },
-};
-
-struct src_spec python_spec {
-	.ml_comment = {
-		.start = "\"\"\"",
-		.end   = "\"\"\""
-	},
-	.sl_comment = { "#", nullptr },
-};
-
-struct src_spec shell_spec {
-	.ml_comment = {
-		.start = nullptr,
-		.end   = nullptr
-	},
-	.sl_comment = { "#", nullptr },
-};
-
-struct src_spec xml_spec {
-	.ml_comment = {
-		.start = "<!--",
-		.end   = "-->"
-	},
-	.sl_comment = { nullptr },
-};
-
-struct src_spec latex_spec {
-	.ml_comment = {
-		.start = nullptr,
-		.end   = nullptr
-	},
-	.sl_comment = { "%", nullptr },
-};
-
-struct src_spec text_spec {
-	.ml_comment = {
-		.start = nullptr,
-		.end   = nullptr
-	},
-	.sl_comment = { nullptr },
-};
-
-struct src_spec asn1_spec {
-	.ml_comment = {
-		.start = nullptr,
-		.end   = nullptr
-	},
-	.sl_comment = { "--", nullptr },
-};
-
-struct src_spec rust_spec {
-	.ml_comment = {
-		.start = nullptr,
-		.end   = nullptr
-	},
-	.sl_comment = { "//", nullptr },
-};
-
-struct src_spec css_spec {
-	.ml_comment = {
-		.start = "/*",
-		.end   = "*/"
-	},
-	.sl_comment = { nullptr },
-};
-
-struct src_spec ruby_spec {
-	.ml_comment = {
-		.start = "=begin",
-		.end   = "=end"
-	},
-	.sl_comment = { "#", nullptr },
-};
+constexpr src_spec c_spec = { "/*", "*/", "//" };
+constexpr src_spec asm_spec = { "/*", "*/", "#" };
+constexpr src_spec python_spec = { "\"\"\"", "\"\"\"", "#" };
+constexpr src_spec shell_spec = { {}, {}, "#" };
+constexpr src_spec xml_spec = { "<!--", "-->", {} };
+constexpr src_spec latex_spec = { {}, {}, "%" };
+constexpr src_spec text_spec = { {}, {}, {} };
+constexpr src_spec asn1_spec = { {}, {}, "--" };
+constexpr src_spec rust_spec = { {}, {}, "//" };
+constexpr src_spec css_spec = { "/*", "*/", {} };
+constexpr src_spec ruby_spec = { "=begin", "=end", "#" };
 
 enum state {
 	BEGIN,
@@ -120,80 +48,38 @@ file_result::file_result(std::string n)
 {
 }
 
-/*
- * Use static variants for strlen and strncmp for performance reasons.
- * Performance counting LOC for C/C++ dropped by factor 4 using the
- * variants from the C library.
- */
-static bool str_eq(const char *s1, const char *s2, size_t len)
+static bool str_eq(const char *a, const char *b, size_t size)
 {
-	for (size_t i = 0; i < len; ++i) {
-		if (s1[i] != s2[i])
-			return false;
-	}
-
-	return true;
+    return std::memcmp(a, b, size) == 0;
 }
 
-static size_t str_len(const char *s)
+static bool match(delimiter token, const char *buffer, size_t remaining, size_t &length)
 {
-	size_t len = 0;
-
-	for (len = 0; s[len] != 0; ++len);
-
-	return len;
+    if (!token.length || buffer[0] != token.text[0] || remaining < token.length)
+        return false;
+    length = token.length;
+    return str_eq(token.text, buffer, length);
 }
 
-static bool sl_comment_start(const struct src_spec &spec,
-			     const char *buffer, size_t index, size_t size, size_t &l)
+// Search bounded buffers without requiring a trailing null byte.
+static size_t next_special(const char *buffer, size_t size, char first, char second)
 {
-	size_t i = 0;
-
-	while (spec.sl_comment[i] != nullptr) {
-		const auto pattern = spec.sl_comment[i++];
-		auto len = str_len(pattern);
-		auto buf_len = size - index;
-
-		if (len > buf_len)
-			continue;
-
-		if (str_eq(pattern, &buffer[index], len)) {
-			l = len;
-			return true;
-		}
-	}
-
-	return false;
-}
-
-static bool ml_comment_start(const struct src_spec &spec,
-			     const char *buffer, size_t index, size_t size, size_t &l)
-{
-	const auto str = spec.ml_comment.start;
-
-	if (str == nullptr)
-		return false;
-
-	auto len = str_len(str);
-	auto buf_len = size - index;
-	l = len;
-
-	return ((len <= buf_len) && str_eq(str, &buffer[index], len));
-}
-
-static bool ml_comment_end(const struct src_spec &spec,
-			   const char *buffer, size_t index, size_t size, size_t &l)
-{
-	const auto str = spec.ml_comment.end;
-
-	if (str == nullptr)
-		return false;
-
-	auto len = str_len(str);
-	auto buf_len = size - index;
-	l = len;
-
-	return ((len <= buf_len) && str_eq(str, &buffer[index], len));
+    // Bound both searches so repeated newlines or delimiter candidates
+    // cannot cause repeated scans of the entire remaining buffer.
+    size_t offset = 0;
+    while (offset < size) {
+        size_t chunk = size - offset < 256 ? size - offset : 256;
+        const char *start = buffer + offset;
+        const char *a = static_cast<const char *>(std::memchr(start, first, chunk));
+        size_t limit = a ? size_t(a - start) : chunk;
+        const char *b = static_cast<const char *>(std::memchr(start, second, limit));
+        if (b)
+            return offset + size_t(b - start);
+        if (a)
+            return offset + limit;
+        offset += chunk;
+    }
+    return size;
 }
 
 static void finish_line(struct file_result &r, bool &code, bool &comment, size_t &counter)
@@ -211,8 +97,8 @@ static void finish_line(struct file_result &r, bool &code, bool &comment, size_t
 	counter = 0;
 }
 
-static void generic_count_source(const struct src_spec &spec,
-				 struct file_result &r,
+template<const src_spec &spec>
+static void generic_count_source(				 struct file_result &r,
 				 const char *buffer,
 				 size_t size)
 {
@@ -225,15 +111,32 @@ static void generic_count_source(const struct src_spec &spec,
 		return;
 
 	for (size_t index = 0; index < size; ++index, ++counter) {
+        size_t skip = 0;
+        if (state == SLCOMMENT) {
+            const char *newline = static_cast<const char *>(
+                std::memchr(buffer + index, '\n', size - index));
+            skip = newline ? size_t(newline - buffer - index) : size - index;
+        } else if (state == STRING) {
+            skip = next_special(buffer + index, size - index, '"', '\n');
+        } else if (state == MLCOMMENT) {
+            skip = next_special(buffer + index, size - index, spec.end.text[0], '\n');
+        }
+        if (skip) {
+            counter += skip;
+            index += skip;
+            c = buffer[index - 1];
+            if (index == size)
+                break;
+        }
 		lc = c;
 		c  = buffer[index];
 
 		if (state == BEGIN) {
-			if (ml_comment_start(spec, buffer, index, size, len)) {
+			if (match(spec.start, buffer + index, size - index, len)) {
 				comment = true;
 				state   = MLCOMMENT;
 				index += len - 1;
-			} else if (sl_comment_start(spec, buffer, index, size, len)) {
+			} else if (match(spec.single, buffer + index, size - index, len)) {
 				comment = true;
 				state   = SLCOMMENT;
 				index += len - 1;
@@ -243,7 +146,7 @@ static void generic_count_source(const struct src_spec &spec,
 			} else if (c == '\n') {
 				finish_line(r, code, comment, counter);
 				code = comment = false;
-			} else if (!isspace(c) && c != '/') {
+			} else if (!isspace(static_cast<unsigned char>(c)) && c != '/') {
 				code = true;
 			}
 		} else if (state == STRING) {
@@ -261,7 +164,7 @@ static void generic_count_source(const struct src_spec &spec,
 				state = BEGIN;
 			}
 		} else if (state == MLCOMMENT) {
-			if (ml_comment_end(spec, buffer, index, size, len)) {
+			if (match(spec.end, buffer + index, size - index, len)) {
 				state = BEGIN;
 				index += len - 1;
 			} else if (c == '\n') {
@@ -300,62 +203,62 @@ static size_t perl_strip__END__(const char *buffer, size_t size)
 
 void count_c(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(c_spec, r, buffer, size);
+	generic_count_source<c_spec>(r, buffer, size);
 }
 
 void count_asm(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(asm_spec, r, buffer, size);
+	generic_count_source<asm_spec>(r, buffer, size);
 }
 
 void count_python(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(python_spec, r, buffer, size);
+	generic_count_source<python_spec>(r, buffer, size);
 }
 
 void count_perl(struct file_result &r, const char *buffer, size_t size)
 {
 	// Perl needs some pre-processing
 	size = perl_strip__END__(buffer, size);
-	generic_count_source(shell_spec, r, buffer, size);
+	generic_count_source<shell_spec>(r, buffer, size);
 }
 
 void count_xml(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(xml_spec, r, buffer, size);
+	generic_count_source<xml_spec>(r, buffer, size);
 }
 
 void count_shell(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(shell_spec, r, buffer, size);
+	generic_count_source<shell_spec>(r, buffer, size);
 }
 
 void count_latex(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(latex_spec, r, buffer, size);
+	generic_count_source<latex_spec>(r, buffer, size);
 }
 
 void count_text(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(text_spec, r, buffer, size);
+	generic_count_source<text_spec>(r, buffer, size);
 }
 
 void count_asn1(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(asn1_spec, r, buffer, size);
+	generic_count_source<asn1_spec>(r, buffer, size);
 }
 
 void count_rust(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(rust_spec, r, buffer, size);
+	generic_count_source<rust_spec>(r, buffer, size);
 }
 
 void count_css(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(css_spec, r, buffer, size);
+	generic_count_source<css_spec>(r, buffer, size);
 }
 
 void count_ruby(struct file_result &r, const char *buffer, size_t size)
 {
-	generic_count_source(ruby_spec, r, buffer, size);
+	generic_count_source<ruby_spec>(r, buffer, size);
 }

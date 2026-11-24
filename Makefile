@@ -37,6 +37,8 @@ clean:
 
 .PHONY: check
 check: all
+	$(CXX) $(CXXFLAGS) -I. tests/counters.cc counters.o -o /tmp/flocc-counters-check
+	/tmp/flocc-counters-check
 	$(CXX) $(CXXFLAGS) -I. tests/pool.cc count_pool.o counting.o counters.o md4.o -o /tmp/flocc-pool-check
 	/tmp/flocc-pool-check
 	$(CXX) $(CXXFLAGS) -I. tests/pipeline.cc $(filter-out flocc.o,$(OBJS)) -lstdc++fs -lgit2 -o /tmp/flocc-pipeline-check
