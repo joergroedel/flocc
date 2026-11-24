@@ -35,3 +35,6 @@ userinstall:
 clean:
 	rm -f $(TARGET) $(OBJS) $(MANPAGE) $(DEPS)
 
+.PHONY: check
+check: all
+	python3 tests/check.py
