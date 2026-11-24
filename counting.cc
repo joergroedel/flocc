@@ -2,6 +2,7 @@
 #include "counting.h"
 #include "md4.h"
 #include <functional>
+#include <memory>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -108,19 +109,37 @@ static std::string hash_buffer(const char *buffer, size_t size)
 	return std::string(str);
 }
 
+// Each pool worker reuses uninitialized storage between filesystem tasks.
+// Git work owns its buffer because lookup remains on the main thread.
+struct read_buffer {
+    std::unique_ptr<char[]> bytes;
+    size_t capacity = 0;
+
+    char *get(size_t size)
+    {
+        if (size > capacity) {
+            std::unique_ptr<char[]> replacement(new char[size]);
+            bytes = std::move(replacement);
+            capacity = size;
+        }
+        return bytes.get();
+    }
+};
+
 count_work execute_count(count_work work)
 {
+    const char *buffer = work.buffer.data();
     if (work.from_file) {
-        work.buffer.resize(work.size);
-        if (!read_file_to_buffer(work.path.c_str(), work.buffer.data(),
+        static thread_local read_buffer scratch;
+        char *bytes = scratch.get(work.size);
+        if (!read_file_to_buffer(work.path.c_str(), bytes,
                                  work.size, work.error))
             return work;
-        work.hash = hash_buffer(work.buffer.data(), work.size);
+        buffer = bytes;
+        work.hash = hash_buffer(buffer, work.size);
         work.hashed = true;
     }
-    get_file_handler(work.result.type)(work.result, work.buffer.data(),
-                                       work.size);
-    // Completed items must not retain input buffers.
+    get_file_handler(work.result.type)(work.result, buffer, work.size);
     std::vector<char>().swap(work.buffer);
     return work;
 }

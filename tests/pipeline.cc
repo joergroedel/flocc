@@ -33,6 +33,15 @@ int main()
     ++it;
     assert(!it->duplicate && it->code == 3);
 
+    // Exercise growing, shrinking, and empty reads on the same worker.
+    for (size_t size : {size_t(1), size_t(65536), size_t(0), size_t(10)}) {
+        count_work input("zeros");
+        input.from_file = true;
+        input.path = "/dev/zero";
+        input.size = size;
+        auto done = execute_count(std::move(input));
+        assert(done.error.empty() && done.hashed && done.buffer.empty());
+    }
     count_work missing("missing");
     missing.from_file = true;
     missing.path = "/nonexistent-flocc-test-input/file";
