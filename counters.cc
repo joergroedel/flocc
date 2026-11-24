@@ -286,7 +286,7 @@ static size_t perl_strip__END__(const char *buffer, size_t size)
 		if (buffer[ret] != '\n')
 			continue;
 
-		auto remain = size - ret;
+		auto remain = size - ret - 1;
 
 		if (remain < pattern_len)
 			break;
