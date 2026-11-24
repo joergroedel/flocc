@@ -48,7 +48,7 @@ struct timing {
 	uint64_t stop;
 };
 
-using file_list = std::list<file_result>;
+using file_list = std::vector<file_result>;
 
 static uint64_t timeval(void)
 {
@@ -77,7 +77,8 @@ static void record_stop(struct timing &t)
 class count_pipeline {
     count_pool pool;
     file_list &results;
-    std::vector<file_list::iterator> slots;
+    count_batch staged;
+    size_t staged_bytes = 0;
     std::map<std::string, size_t> seen;
 
     void account(count_work work)
@@ -91,35 +92,60 @@ class count_pipeline {
             if (pos == seen.end()) {
                 seen.emplace(work.hash, work.sequence);
             } else if (work.sequence < pos->second) {
-                slots[pos->second]->duplicate = true;
+                results[pos->second].duplicate = true;
                 pos->second = work.sequence;
             } else {
                 work.result.duplicate = true;
             }
         }
-        *slots[work.sequence] = std::move(work.result);
+        results[work.sequence] = std::move(work.result);
+    }
+    void collect(count_batch batch)
+    {
+        for (auto &work : batch)
+            account(std::move(work));
+    }
+
+    void flush()
+    {
+        if (staged.empty())
+            return;
+        count_batch done;
+        while (pool.take(done, false))
+            collect(std::move(done));
+        while (!pool.submit(staged)) {
+            pool.take(done, true);
+            collect(std::move(done));
+        }
+        staged.clear();
+        staged_bytes = 0;
     }
 public:
-	explicit count_pipeline(file_list &fl, size_t jobs = 1,
-		std::function<count_work(count_work)> executor = execute_count)
-		: pool(jobs, std::move(executor)), results(fl) {}
+    explicit count_pipeline(file_list &fl, size_t jobs = 1,
+        std::function<count_work(count_work)> executor = execute_count)
+        : pool(jobs, std::move(executor)), results(fl) {}
 
     void submit(count_work work)
     {
-        while (auto done = pool.take(false))
-            account(std::move(*done));
-        work.sequence = slots.size();
-        results.emplace_back(work.result);
-        slots.push_back(std::prev(results.end()));
-        while (!pool.submit(work))
-            account(std::move(*pool.take(true)));
+        // Large files travel alone so a small batch cannot hold them up.
+        if (work.size >= 65536)
+            flush();
+        work.sequence = results.size();
+        results.emplace_back("");
+        staged_bytes += work.size;
+        staged.emplace_back(std::move(work));
+        if (staged.size() == count_pool::batch_limit || staged_bytes >= 65536)
+            flush();
     }
 
     void finish()
     {
-        while (auto done = pool.take(true))
-            account(std::move(*done));
+        flush();
+        count_batch done;
+        while (pool.take(done, true))
+            collect(std::move(done));
     }
+
 };
 
 static void fs_count_one(count_pipeline &pipeline, const fs::directory_entry &p,

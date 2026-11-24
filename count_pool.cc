@@ -34,8 +34,10 @@ count_pool::~count_pool()
     stop();
 }
 
-bool count_pool::submit(count_work &work)
+bool count_pool::submit(count_batch &work)
 {
+    if (work.empty() || work.size() > batch_limit)
+        throw std::invalid_argument("Invalid counting batch size");
     std::lock_guard<std::mutex> lock(mutex);
     if (outstanding == limit)
         return false;
@@ -45,7 +47,7 @@ bool count_pool::submit(count_work &work)
     return true;
 }
 
-std::unique_ptr<count_work> count_pool::take(bool wait)
+bool count_pool::take(count_batch &work, bool wait)
 {
     std::unique_lock<std::mutex> lock(mutex);
     if (wait)
@@ -53,11 +55,11 @@ std::unique_ptr<count_work> count_pool::take(bool wait)
             return !completed.empty() || outstanding == 0;
         });
     if (completed.empty())
-        return nullptr;
-    std::unique_ptr<count_work> result(new count_work(std::move(completed.front())));
+        return false;
+    work = std::move(completed.front());
     completed.pop_front();
     --outstanding;
-    return result;
+    return true;
 }
 
 void count_pool::run()
@@ -67,19 +69,21 @@ void count_pool::run()
         pending_ready.wait(lock, [&] { return stopping || !pending.empty(); });
         if (pending.empty())
             return;
-        count_work work(std::move(pending.front()));
+        count_batch batch(std::move(pending.front()));
         pending.pop_front();
         lock.unlock();
-        size_t sequence = work.sequence;
-        try {
-            work = execute(std::move(work));
-        } catch (...) {
-            work = count_work("");
-            work.sequence = sequence;
-            work.failure = std::current_exception();
+        for (auto &work : batch) {
+            size_t sequence = work.sequence;
+            try {
+                work = execute(std::move(work));
+            } catch (...) {
+                work = count_work("");
+                work.sequence = sequence;
+                work.failure = std::current_exception();
+            }
         }
         lock.lock();
-        completed.emplace_back(std::move(work));
+        completed.emplace_back(std::move(batch));
         completed_ready.notify_one();
     }
 }

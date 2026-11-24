@@ -19,6 +19,7 @@ int main()
     });
     for (size_t i = 0; i < 3; ++i) {
         count_work work("test");
+        work.size = 65536; // Submit individually to force out-of-order completion.
         work.hashed = true;
         work.hash = i == 2 ? "different" : "same";
         work.result.type = i == 0 ? file_type::c : file_type::c_cpp_header;
@@ -32,6 +33,18 @@ int main()
     assert(it->duplicate && it->code == 2);
     ++it;
     assert(!it->duplicate && it->code == 3);
+
+    file_list many;
+    count_pipeline batched(many, 1, [](count_work work) {
+        work.result.code = work.sequence + 1;
+        return work;
+    });
+    for (size_t i = 0; i < 1000; ++i)
+        batched.submit(count_work("small"));
+    batched.finish();
+    assert(many.size() == 1000);
+    for (size_t i = 0; i < many.size(); ++i)
+        assert(many[i].code == i + 1);
 
     // Exercise growing, shrinking, and empty reads on the same worker.
     for (size_t size : {size_t(1), size_t(65536), size_t(0), size_t(10)}) {

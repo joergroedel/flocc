@@ -18,20 +18,23 @@ int main()
     for (size_t i = 0; i < 4; ++i) {
         count_work work("test");
         work.sequence = i;
-        assert(pool.submit(work));
+        count_batch batch;
+        batch.emplace_back(std::move(work));
+        assert(pool.submit(batch));
     }
-    count_work extra("extra");
+    count_batch extra;
+    extra.emplace_back("extra");
     assert(!pool.submit(extra));
-    auto result = pool.take(true);
-    assert(result && result->sequence != 0);
+    count_batch result;
+    assert(pool.take(result, true));
+    assert(result.size() == 1 && result[0].sequence != 0);
     release.set_value();
-    bool failure = bool(result->failure);
+    bool failure = bool(result[0].failure);
     for (int i = 0; i < 3; ++i) {
-        result = pool.take(true);
-        assert(result);
-        failure |= bool(result->failure);
+        assert(pool.take(result, true));
+        failure |= bool(result[0].failure);
     }
-    assert(failure && !pool.take(true));
+    assert(failure && !pool.take(result, true));
     assert(pool.submit(extra)); // Destructor drains pending work.
     count_pool empty(1);
     try {
