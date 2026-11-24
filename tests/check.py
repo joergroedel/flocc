@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory() as tmp:
     Path('input').mkdir()
     for name, content in fixtures.items():
         Path('input', name).write_text(content)
+    Path('input/.hidden/deep').mkdir(parents=True)
+    Path('input/.hidden/deep/file.c').write_text('int hidden;\n')
     jobs = [[], ['-j', '1'], ['--jobs', '2'], ['-j', '4']] if os.getenv('CHECK_JOBS') else [[]]
     if os.getenv('CHECK_JOBS'):
         for value in ('0', '-1', 'no', '1x', '', '18446744073709551616'):
@@ -43,7 +45,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result == baseline
         root = result[0]
         entries = root['Entries']
-        assert '.hidden.c' not in entries and 'ignored.o' not in entries
+        assert '.hidden' not in entries and '.hidden.c' not in entries and 'ignored.o' not in entries
         assert entries['empty.txt']['Results'][0]['Code'] == 0
         assert entries['last.txt']['Results'][0]['Code'] == 1
         assert entries['a.c']['Results'][0]['Code'] == 1

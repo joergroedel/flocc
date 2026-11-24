@@ -164,11 +164,15 @@ static void fs_counter(file_list &fl, const char *path, size_t jobs)
 
 		base_len = base_path.length();
 
-		for (auto &p : fs::recursive_directory_iterator(path)) {
-			if (ignore_entry(p) || !fs::is_regular_file(p))
+		fs::recursive_directory_iterator end;
+		for (fs::recursive_directory_iterator it(path); it != end; ++it) {
+			const auto &p = *it;
+			if (ignore_entry(p)) {
+				it.disable_recursion_pending();
 				continue;
-
-			fs_count_one(pipeline, p, p.path().string().substr(base_len));
+			}
+			if (fs::is_regular_file(p))
+				fs_count_one(pipeline, p, p.path().string().substr(base_len));
 		}
 	} else {
 		throw fs::filesystem_error("File type not supported", input, std::error_code());
