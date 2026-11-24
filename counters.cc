@@ -56,7 +56,7 @@ struct src_spec xml_spec {
 		.start = "<!--",
 		.end   = "-->"
 	},
-	.sl_comment = { },
+	.sl_comment = { nullptr },
 };
 
 struct src_spec latex_spec {
