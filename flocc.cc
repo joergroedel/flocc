@@ -72,18 +72,6 @@ static void record_stop(struct timing &t)
 	t.stop = timeval();
 }
 
-static void account_result(file_list &fl, std::map<std::string, bool> &seen,
-                           count_work work)
-{
-    if (!work.error.empty())
-        std::cerr << work.error << std::endl;
-    if (work.hashed) {
-        work.result.duplicate = seen.count(work.hash) != 0;
-        seen[work.hash] = true;
-    }
-    fl.emplace_back(std::move(work.result));
-}
-
 // Only this main-thread collector owns results and duplicate state.
 class count_pipeline {
     count_pool pool;
@@ -187,127 +175,83 @@ static void fs_counter(file_list &fl, const char *path)
 }
 
 struct git_walk_cb_data {
-	git_repository *repo;
-	file_list *fl;
-	std::map<std::string, bool> seen;
-
-	git_walk_cb_data()
-		: repo(nullptr), fl(nullptr)
-	{ }
+    git_repository *repo;
+    count_pipeline *pipeline;
+    std::map<std::string, bool> seen;
+    std::exception_ptr failure;
 };
+
+static void git_check(int error)
+{
+    if (error < 0) {
+        const git_error *e = giterr_last();
+        throw std::runtime_error(e ? e->message : "Git operation failed");
+    }
+}
 
 static int git_tree_walker(const char *root, const git_tree_entry *entry, void *payload)
 {
-	struct git_walk_cb_data *cb_data = static_cast<struct git_walk_cb_data *>(payload);
-	std::string fname = git_tree_entry_name(entry);
-	const git_oid *oid = git_tree_entry_id(entry);
-	git_otype ot = git_tree_entry_type(entry);
-	file_result fr(fname);
-	const char *buffer;
-	git_blob *blob;
-	char sha1[41];
-	size_t size;
-	int error;
-
-	if (ot != GIT_OBJ_BLOB)
-		return 0;
-
-	auto type    = classifile(fname);
-
-	if (type == file_type::ignore)
-		return 0;
-
-	fr.type = type;
-
-	git_oid_fmt(sha1, oid);
-	sha1[40] = 0;
-	std::string hash = sha1;
-
-	auto pos = cb_data->seen.find(hash);
-	if (pos != cb_data->seen.end())
-		fr.duplicate = true;
-
-	cb_data->seen[hash] = true;
-
-	error = git_blob_lookup(&blob, cb_data->repo, oid);
-	if (error < 0)
-		return error;
-
-	buffer = static_cast<const char *>(git_blob_rawcontent(blob));
-	size   = git_blob_rawsize(blob);
-
-    count_work work(fname);
-    work.result = std::move(fr);
-    work.size = size;
-    if (size)
-        work.buffer.assign(buffer, buffer + size);
-    git_blob_free(blob);
-    account_result(*cb_data->fl, cb_data->seen, execute_count(std::move(work)));
-
-	return 0;
+    auto &data = *static_cast<git_walk_cb_data *>(payload);
+    try {
+        if (git_tree_entry_type(entry) != GIT_OBJ_BLOB)
+            return 0;
+        std::string name = git_tree_entry_name(entry);
+        auto type = classifile(name);
+        if (type == file_type::ignore)
+            return 0;
+        const git_oid *oid = git_tree_entry_id(entry);
+        char hash[GIT_OID_HEXSZ + 1] = {};
+        git_oid_fmt(hash, oid);
+        count_work work(name);
+        work.result.type = type;
+        work.result.duplicate = data.seen.count(hash) != 0;
+        data.seen[hash] = true;
+        git_blob *raw = nullptr;
+        git_check(git_blob_lookup(&raw, data.repo, oid));
+        std::unique_ptr<git_blob, decltype(&git_blob_free)> blob(raw, git_blob_free);
+        work.size = git_blob_rawsize(blob.get());
+        const char *buffer = static_cast<const char *>(git_blob_rawcontent(blob.get()));
+        if (work.size)
+            work.buffer.assign(buffer, buffer + work.size);
+        blob.reset();
+        data.pipeline->submit(std::move(work));
+        return 0;
+    } catch (...) {
+        data.failure = std::current_exception();
+        return -1;
+    }
 }
 
 static void git_counter(file_list &fl, const char *repo_path, const char *rev)
 {
-	struct git_walk_cb_data cb_data;
-	git_repository *repo = nullptr;
-	const git_oid *oid;
-	git_commit *commit;
-	git_object *head;
-	git_tree *tree;
-	int error;
-
-	git_libgit2_init();
-
-	error = git_repository_open(&repo, repo_path);
-	if (error < 0)
-		goto out;
-
-	error = git_revparse_single(&head, repo, rev);
-	if (error < 0)
-		goto out;
-
-	oid = git_object_id(head);
-
-	if (git_object_type(head) == GIT_OBJ_TAG) {
-		git_tag *tag;
-
-		error = git_tag_lookup(&tag, repo, oid);
-		if (error < 0)
-			goto out;
-
-		oid = git_tag_target_id(tag);
-
-		git_tag_free(tag);
-	}
-
-	error = git_commit_lookup(&commit, repo, oid);
-	if (error < 0)
-		goto out;
-
-	error = git_commit_tree(&tree, commit);
-	if (error < 0)
-		goto out;
-
-	cb_data.repo = repo;
-	cb_data.fl   = &fl;
-
-	error = git_tree_walk(tree, GIT_TREEWALK_PRE, git_tree_walker, &cb_data);
-	if (error < 0)
-		goto out;
-
-	git_tree_free(tree);
-	git_commit_free(commit);
-	git_object_free(head);
-
-out:
-	if (error < 0) {
-		const git_error *e = giterr_last();
-		std::cerr << "Error: " << e->message << std::endl;
-	}
-
-	git_repository_free(repo);
-	git_libgit2_shutdown();
+    git_check(git_libgit2_init());
+    struct git_shutdown {
+        ~git_shutdown() { git_libgit2_shutdown(); }
+    } shutdown;
+    git_repository *raw_repo = nullptr;
+    git_check(git_repository_open(&raw_repo, repo_path));
+    std::unique_ptr<git_repository, decltype(&git_repository_free)>
+        repo(raw_repo, git_repository_free);
+    git_object *raw_head = nullptr;
+    git_check(git_revparse_single(&raw_head, repo.get(), rev));
+    std::unique_ptr<git_object, decltype(&git_object_free)>
+        head(raw_head, git_object_free);
+    git_object *raw_commit = nullptr;
+    git_check(git_object_peel(&raw_commit, head.get(), GIT_OBJ_COMMIT));
+    std::unique_ptr<git_object, decltype(&git_object_free)>
+        commit(raw_commit, git_object_free);
+    git_tree *raw_tree = nullptr;
+    git_check(git_commit_tree(&raw_tree, reinterpret_cast<git_commit *>(commit.get())));
+    std::unique_ptr<git_tree, decltype(&git_tree_free)> tree(raw_tree, git_tree_free);
+    count_pipeline pipeline(fl);
+    git_walk_cb_data data;
+    data.repo = repo.get();
+    data.pipeline = &pipeline;
+    int error = git_tree_walk(tree.get(), GIT_TREEWALK_PRE, git_tree_walker, &data);
+    if (data.failure)
+        std::rethrow_exception(data.failure);
+    git_check(error);
+    pipeline.finish();
 }
 
 static void print_timing(std::ostream &os, uint64_t t,
