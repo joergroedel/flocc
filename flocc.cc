@@ -29,6 +29,7 @@
 #include "counters.h"
 #include "filetree.h"
 #include "counting.h"
+#include "count_pool.h"
 
 #include "version.h"
 
@@ -83,8 +84,56 @@ static void account_result(file_list &fl, std::map<std::string, bool> &seen,
     fl.emplace_back(std::move(work.result));
 }
 
-static void fs_count_one(file_list &fl, const fs::directory_entry &p,
-                         std::string name, std::map<std::string, bool> &seen)
+// Only this main-thread collector owns results and duplicate state.
+class count_pipeline {
+    count_pool pool;
+    file_list &results;
+    std::vector<file_list::iterator> slots;
+    std::map<std::string, size_t> seen;
+
+    void account(count_work work)
+    {
+        if (work.failure)
+            std::rethrow_exception(work.failure);
+        if (!work.error.empty())
+            std::cerr << work.error << std::endl;
+        if (work.hashed) {
+            auto pos = seen.find(work.hash);
+            if (pos == seen.end()) {
+                seen.emplace(work.hash, work.sequence);
+            } else if (work.sequence < pos->second) {
+                slots[pos->second]->duplicate = true;
+                pos->second = work.sequence;
+            } else {
+                work.result.duplicate = true;
+            }
+        }
+        *slots[work.sequence] = std::move(work.result);
+    }
+public:
+    explicit count_pipeline(file_list &fl, size_t jobs = 1)
+        : pool(jobs), results(fl) {}
+
+    void submit(count_work work)
+    {
+        while (auto done = pool.take(false))
+            account(std::move(*done));
+        work.sequence = slots.size();
+        results.emplace_back(work.result);
+        slots.push_back(std::prev(results.end()));
+        while (!pool.submit(work))
+            account(std::move(*pool.take(true)));
+    }
+
+    void finish()
+    {
+        while (auto done = pool.take(true))
+            account(std::move(*done));
+    }
+};
+
+static void fs_count_one(count_pipeline &pipeline, const fs::directory_entry &p,
+                         std::string name)
 {
     auto type = classifile(p.path());
     if (type == file_type::ignore)
@@ -94,7 +143,7 @@ static void fs_count_one(file_list &fl, const fs::directory_entry &p,
     work.from_file = true;
     work.path = p.path();
     work.size = fs::file_size(p.path());
-    account_result(fl, seen, execute_count(std::move(work)));
+    pipeline.submit(std::move(work));
 }
 
 static bool ignore_entry(const fs::directory_entry &e)
@@ -110,12 +159,12 @@ static bool ignore_entry(const fs::directory_entry &e)
 
 static void fs_counter(file_list &fl, const char *path)
 {
-	std::map<std::string, bool> seen;
+    count_pipeline pipeline(fl);
 	fs::path input = path;
 
 	if (fs::is_regular_file(input)) {
 		fs::directory_entry entry(input);
-		fs_count_one(fl, entry, input.string(), seen);
+		fs_count_one(pipeline, entry, input.string());
 	} else if (fs::is_directory(input)) {
 		std::string::size_type base_len;
 		std::string base_path = path;
@@ -129,11 +178,12 @@ static void fs_counter(file_list &fl, const char *path)
 			if (ignore_entry(p) || !fs::is_regular_file(p))
 				continue;
 
-			fs_count_one(fl, p, p.path().string().substr(base_len), seen);
+			fs_count_one(pipeline, p, p.path().string().substr(base_len));
 		}
 	} else {
 		throw fs::filesystem_error("File type not supported", input, std::error_code());
 	}
+    pipeline.finish();
 }
 
 struct git_walk_cb_data {
