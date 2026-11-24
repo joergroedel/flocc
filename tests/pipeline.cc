@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0+
+#define main flocc_main
+#include "flocc.cc"
+#undef main
+#include <cassert>
+#include <future>
+
+int main()
+{
+    std::promise<void> release;
+    auto gate = release.get_future().share();
+    file_list results;
+    count_pipeline pipeline(results, 2, [&](count_work work) {
+        if (work.sequence == 0)
+            gate.wait();
+        if (work.sequence == 2)
+            release.set_value(); // Sequence 1 is already in the completion queue.
+        return work;
+    });
+    for (size_t i = 0; i < 3; ++i) {
+        count_work work("test");
+        work.hashed = true;
+        work.hash = i == 2 ? "different" : "same";
+        work.result.type = i == 0 ? file_type::c : file_type::c_cpp_header;
+        work.result.code = i + 1;
+        pipeline.submit(std::move(work));
+    }
+    pipeline.finish();
+    auto it = results.begin();
+    assert(!it->duplicate && it->code == 1 && it->type == file_type::c);
+    ++it;
+    assert(it->duplicate && it->code == 2);
+    ++it;
+    assert(!it->duplicate && it->code == 3);
+
+    count_work missing("missing");
+    missing.from_file = true;
+    missing.path = "/nonexistent-flocc-test-input/file";
+    missing.size = 1;
+    auto failed = execute_count(std::move(missing));
+    assert(!failed.error.empty() && !failed.hashed && failed.result.code == 0);
+    count_work short_read("short");
+    short_read.from_file = true;
+    short_read.path = "/dev/null";
+    short_read.size = 1;
+    failed = execute_count(std::move(short_read));
+    assert(!failed.error.empty() && !failed.hashed);
+}

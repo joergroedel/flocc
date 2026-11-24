@@ -39,4 +39,6 @@ clean:
 check: all
 	$(CXX) $(CXXFLAGS) -I. tests/pool.cc count_pool.o counting.o counters.o md4.o -o /tmp/flocc-pool-check
 	/tmp/flocc-pool-check
-	python3 tests/check.py
+	$(CXX) $(CXXFLAGS) -I. tests/pipeline.cc $(filter-out flocc.o,$(OBJS)) -lstdc++fs -lgit2 -o /tmp/flocc-pipeline-check
+	/tmp/flocc-pipeline-check
+	CHECK_JOBS=1 python3 tests/check.py

@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-binary = str(Path(__file__).resolve().parents[1] / 'flocc')
+binary = os.getenv('FLOCC_TEST_BINARY', str(Path(__file__).resolve().parents[1] / 'flocc'))
 fixtures = {
     'a.c': '/* comment */\nint a;\n\n',
     'b.py': '# comment\nx = 1\n',
@@ -28,7 +28,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, content in fixtures.items():
         Path('input', name).write_text(content)
     jobs = [[], ['-j', '1'], ['--jobs', '2'], ['-j', '4']] if os.getenv('CHECK_JOBS') else [[]]
+    if os.getenv('CHECK_JOBS'):
+        for value in ('0', '-1', 'no', '1x', '', '18446744073709551616'):
+            bad = subprocess.run([binary, '--jobs', value, 'input'],
+                                 capture_output=True, text=True)
+            assert bad.returncode != 0 and 'Invalid worker count' in bad.stderr
     baseline = None
+    baseline_text = None
     for opts in jobs:
         run(*opts, '--json', 'result.json', 'input')
         result = json.loads(Path('result.json').read_text())
@@ -46,9 +52,15 @@ with tempfile.TemporaryDirectory() as tmp:
         text = run(*opts, '--dump-unknown', 'input')
         assert '4 unique files (5 total)' in text
         assert '[.xyz]: 1' in text
+        stable_text = re.sub(r'^  T=.*\n', '', text, flags=re.MULTILINE)
+        if baseline_text is None:
+            baseline_text = stable_text
+        assert stable_text == baseline_text
         run(*opts, '--json', 'result.json', 'input/a.c', 'input/empty.txt')
         assert len(json.loads(Path('result.json').read_text())) == 2
         assert 'Nothing found.' in run(*opts, 'input/ignored.o')
+        error = subprocess.run([binary, *opts, 'missing'], capture_output=True, text=True)
+        assert 'Can not access path' in error.stderr
     subprocess.check_call(['git', 'init', '-q', 'repo'])
     for name in ('a.c', 'b.py', 'duplicate.h', 'empty.txt', 'last.txt'):
         Path('repo', name).write_text(fixtures[name])
@@ -65,4 +77,21 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result == baseline
         assert sum(r['Files'] for r in result[0]['Results']) == 4
         assert '4 unique files (5 total)' in run(*opts, '--repo', 'repo', 'HEAD')
+    Path('repo/b.py').write_text(fixtures['b.py'] + 'y = 2\n')
+    subprocess.check_call(['git', '-C', 'repo', 'add', '.'])
+    subprocess.check_call(['git', '-C', 'repo', '-c', 'user.name=Test',
+                           '-c', 'user.email=test@example.com', 'commit', '-qm', 'second'])
+    for opts in jobs:
+        run(*opts, '--repo', 'repo', '--json', 'revisions.json', 'HEAD~1', 'HEAD')
+        before, after = json.loads(Path('revisions.json').read_text())
+        assert after['Entries']['b.py']['Results'][0]['Code'] == before['Entries']['b.py']['Results'][0]['Code'] + 1
+    Path('input/nested').mkdir()
+    Path('input/nested/child.c').write_text('int child;\n')
+    for opts in jobs:
+        run(*opts, '--json', 'nested.json', 'input/nested')
+        nested = json.loads(Path('nested.json').read_text())[0]
+        assert nested['Entries']['child.c']['Results'][0]['Code'] == 1
+    error = subprocess.run([binary, '--repo', 'repo', 'not-a-revision'],
+                           capture_output=True, text=True)
+    assert 'Error:' in error.stderr
 print('Integration checks passed')

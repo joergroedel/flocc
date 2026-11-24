@@ -15,6 +15,7 @@
 #include <list>
 #include <map>
 #include <fstream>
+#include <limits>
 
 #include <sys/types.h>
 #include <sys/time.h>
@@ -99,8 +100,9 @@ class count_pipeline {
         *slots[work.sequence] = std::move(work.result);
     }
 public:
-    explicit count_pipeline(file_list &fl, size_t jobs = 1)
-        : pool(jobs), results(fl) {}
+	explicit count_pipeline(file_list &fl, size_t jobs = 1,
+		std::function<count_work(count_work)> executor = execute_count)
+		: pool(jobs, std::move(executor)), results(fl) {}
 
     void submit(count_work work)
     {
@@ -145,9 +147,9 @@ static bool ignore_entry(const fs::directory_entry &e)
 	return false;
 }
 
-static void fs_counter(file_list &fl, const char *path)
+static void fs_counter(file_list &fl, const char *path, size_t jobs)
 {
-    count_pipeline pipeline(fl);
+	count_pipeline pipeline(fl, jobs);
 	fs::path input = path;
 
 	if (fs::is_regular_file(input)) {
@@ -222,7 +224,7 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
     }
 }
 
-static void git_counter(file_list &fl, const char *repo_path, const char *rev)
+static void git_counter(file_list &fl, const char *repo_path, const char *rev, size_t jobs)
 {
     git_check(git_libgit2_init());
     struct git_shutdown {
@@ -243,7 +245,7 @@ static void git_counter(file_list &fl, const char *repo_path, const char *rev)
     git_tree *raw_tree = nullptr;
     git_check(git_commit_tree(&raw_tree, reinterpret_cast<git_commit *>(commit.get())));
     std::unique_ptr<git_tree, decltype(&git_tree_free)> tree(raw_tree, git_tree_free);
-    count_pipeline pipeline(fl);
+	count_pipeline pipeline(fl, jobs);
     git_walk_cb_data data;
     data.repo = repo.get();
     data.pipeline = &pipeline;
@@ -365,6 +367,7 @@ static void usage(void)
 {
 	std::cout << "flocc [options] [arguments...]" << std::endl;
 	std::cout << "Options:" << std::endl;
+	std::cout << "  --jobs, -j <N>     Counting threads (default: hardware concurrency)" << std::endl;
 	std::cout << "  --help, -h         Print this help message" << std::endl;
 	std::cout << "  --version          Print version information and exit" << std::endl;
 	std::cout << "  --repo, -r <repo>  Path to git-repository to use, implies --git" << std::endl;
@@ -388,16 +391,39 @@ enum {
 	OPTION_GIT,
 	OPTION_JSON,
 	OPTION_DUMP_UNKNOWN,
+	OPTION_JOBS,
 };
 
 static struct option options[] = {
+	{ "jobs", required_argument, 0, OPTION_JOBS },
 	{ "help",		no_argument,		0, OPTION_HELP           },
 	{ "version",		no_argument,		0, OPTION_VERSION        },
 	{ "repo",		required_argument,	0, OPTION_REPO           },
 	{ "git",		no_argument,		0, OPTION_GIT            },
 	{ "json",		required_argument,	0, OPTION_JSON           },
 	{ "dump-unknown",	no_argument,		0, OPTION_DUMP_UNKNOWN   },
+	{ nullptr, 0, nullptr, 0 },
 };
+
+static bool parse_jobs(const char *arg, size_t &jobs)
+{
+	size_t value = 0;
+	const size_t limit = std::numeric_limits<size_t>::max() / 2;
+	if (!*arg)
+		return false;
+	for (; *arg; ++arg) {
+		if (*arg < '0' || *arg > '9')
+			return false;
+		unsigned digit = *arg - '0';
+		if (value > (limit - digit) / 10)
+			return false;
+		value = value * 10 + digit;
+	}
+	if (!value)
+		return false;
+	jobs = value;
+	return true;
+}
 
 int main(int argc, char **argv)
 {
@@ -408,15 +434,25 @@ int main(int argc, char **argv)
 	bool use_git = false;
 	std::ofstream json;
 	bool first = true;
+	size_t jobs = std::thread::hardware_concurrency();
+	if (!jobs)
+		jobs = 1;
 
 	while (true) {
 		int c, optidx;
 
-		c = getopt_long(argc, argv, "hgr:", options, &optidx);
+		c = getopt_long(argc, argv, "hgr:j:", options, &optidx);
 		if (c == -1)
 			break;
 
 		switch (c) {
+		case OPTION_JOBS:
+		case 'j':
+			if (!parse_jobs(optarg, jobs)) {
+				std::cerr << "Invalid worker count: " << optarg << std::endl;
+				return 1;
+			}
+			break;
 		case OPTION_HELP:
 		case 'h':
 			usage();
@@ -472,14 +508,14 @@ int main(int argc, char **argv)
 		try {
 			record_start(timing);
 			if (use_git)
-				git_counter(fl, repo, a.c_str());
+				git_counter(fl, repo, a.c_str(), jobs);
 			else
-				fs_counter(fl, a.c_str());
+				fs_counter(fl, a.c_str(), jobs);
 			record_stop(timing);
 		} catch (const fs::filesystem_error& f) {
 			std::cerr << "Can not access path " << f.path1() << std::endl;
 			continue;
-		} catch (const std::runtime_error& e) {
+		} catch (const std::exception& e) {
 			std::cerr << "Error: " << e.what() << std::endl;
 			continue;
 		}

@@ -49,6 +49,15 @@ This is only useful with --git.
 Store detailed numbers in JSON format to <file>. This will store detailed
 numbers and the detected language type for every scanned file as JSON data.
 
+=item -j <N>
+
+=item --jobs <N>
+
+Use N counting threads. N must be a positive integer. By default flocc
+uses the hardware concurrency reported by the system, or one thread if
+unavailable. With --jobs 1, counting still runs in a single worker thread.
+Traversal, Git object lookup, and result accounting run on the main thread.
+
 =item --dump-unknown
 
 Print information about unknown file extensions found. This is mostly

@@ -34,4 +34,9 @@ int main()
     assert(failure && !pool.take(true));
     assert(pool.submit(extra)); // Destructor drains pending work.
     count_pool empty(1);
+    try {
+        count_pool invalid(0);
+        assert(false);
+    } catch (const std::invalid_argument &) {
+    }
 }

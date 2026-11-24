@@ -28,3 +28,10 @@ The tool is in its early stages, but already useful. Please report any
 bugs or feature requests to <jroedel@suse.de>.
 
 Have a lot of fun!
+
+Counting runs in a thread pool sized to the hardware concurrency reported
+by the system (falling back to one worker). Use `-j N` or `--jobs N` to set
+the number of workers, for example `flocc -j 4 src`. Traversal, Git object
+lookup, and result accounting remain on the main thread.
+
+Run `make check` for the pool, filesystem, and Git regression checks.
