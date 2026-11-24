@@ -28,7 +28,7 @@
 #include "classifier.h"
 #include "counters.h"
 #include "filetree.h"
-#include "md4.h"
+#include "counting.h"
 
 #include "version.h"
 
@@ -46,28 +46,7 @@ struct timing {
 	uint64_t stop;
 };
 
-struct file_buffer {
-	size_t size = 0;
-	char *buffer = nullptr;
-
-	void resize_buffer(size_t new_size)
-	{
-		if (new_size <= size)
-			return;
-
-		delete [] buffer;
-		buffer = new char[new_size];
-	}
-
-	~file_buffer()
-	{
-		if (buffer != nullptr)
-			delete [] buffer;
-	}
-};
-
-using file_handler = std::function<void(struct file_result &r, const char *buffer, size_t size)>;
-using file_list    = std::list<file_result>;
+using file_list = std::list<file_result>;
 
 static uint64_t timeval(void)
 {
@@ -92,142 +71,30 @@ static void record_stop(struct timing &t)
 	t.stop = timeval();
 }
 
-/*
- * Use static variants for strlen and strncmp for performance reasons.
- * Performance counting LOC for C/C++ dropped by factor 4 using the
- * variants from the C library.
- */
-static bool read_file_to_buffer(const char *path, char *buffer, size_t size)
+static void account_result(file_list &fl, std::map<std::string, bool> &seen,
+                           count_work work)
 {
-	size_t fill = 0;
-	int fd;
-
-	fd = open(path, O_RDONLY);
-	if (fd < 0) {
-		std::cerr << "Can't open " << path << " for reading" << std::endl;
-		return false;
-	}
-
-	while (size) {
-		auto r = read(fd, buffer + fill, size);
-		if (r < 0 && errno != EINTR) {
-			std::cerr << "Error reading file " << path << std::endl;
-			break;
-		} else if (r == 0) {
-			std::cerr << "Unexpected end of file " << path << std::endl;
-			break;
-		} else {
-			fill += r;
-			size -= r;
-		}
-	}
-
-	close(fd);
-
-	return size == 0;
+    if (!work.error.empty())
+        std::cerr << work.error << std::endl;
+    if (work.hashed) {
+        work.result.duplicate = seen.count(work.hash) != 0;
+        seen[work.hash] = true;
+    }
+    fl.emplace_back(std::move(work.result));
 }
 
-static file_handler get_file_handler(file_type type)
+static void fs_count_one(file_list &fl, const fs::directory_entry &p,
+                         std::string name, std::map<std::string, bool> &seen)
 {
-	file_handler fh_default = [](struct file_result &r, const char *buffer, size_t size) {};
-
-	file_handler unknown;
-	switch (type) {
-	case file_type::c:
-	case file_type::c_cpp_header:
-	case file_type::cpp:
-	case file_type::java:
-	case file_type::yacc:
-	case file_type::dts:
-	case file_type::cocci:
-	case file_type::go:
-	case file_type::javascript:
-	case file_type::lex:
-	case file_type::typescript:
-		return count_c;
-	case file_type::assembly:
-		return count_asm;
-	case file_type::python:
-		return count_python;
-	case file_type::perl:
-		return count_perl;
-	case file_type::xml:
-	case file_type::html:
-	case file_type::svg:
-	case file_type::xslt:
-		return count_xml;
-	case file_type::makefile:
-	case file_type::kconfig:
-	case file_type::shell:
-	case file_type::yaml:
-	case file_type::sed:
-	case file_type::awk:
-		return count_shell;
-	case file_type::latex:
-		return count_latex;
-	case file_type::text:
-	case file_type::json:
-		return count_text;
-	case file_type::asn1:
-		return count_asn1;
-	case file_type::rust:
-		return count_rust;
-	case file_type::css:
-		return count_css;
-	case file_type::ruby:
-		return count_ruby;
-	default:
-		return fh_default;
-	}
-}
-
-static std::string hash_buffer(const char *buffer, size_t size)
-{
-	char str[33];
-	struct hash h;
-
-	md4_init(&h);
-	md4_process(&h, buffer, size);
-	md4_finish(&h);
-	md4_to_string(&h, str);
-
-	return std::string(str);
-}
-
-static bool fs_count_one(struct file_result &r,
-			 const fs::directory_entry &p,
-			 std::map<std::string, bool> &seen,
-			 file_buffer &fb)
-{
-	const auto &path = p.path();
-
-	if (!fs::is_regular_file(p))
-		return false;
-
-	auto type    = classifile(path);
-	auto handler = get_file_handler(type);
-	auto size    = fs::file_size(path);
-
-	if (type == file_type::ignore)
-		return false;
-
-	r.type = type;
-
-	fb.resize_buffer(size);
-
-	if (read_file_to_buffer(path.c_str(), fb.buffer, size)) {
-		std::string hash = hash_buffer(fb.buffer, size);
-		auto pos = seen.find(hash);
-
-		if (pos != seen.end())
-			r.duplicate = true;
-		else
-			seen[hash] = true;
-
-		handler(r, fb.buffer, size);
-	}
-
-	return true;
+    auto type = classifile(p.path());
+    if (type == file_type::ignore)
+        return;
+    count_work work(std::move(name));
+    work.result.type = type;
+    work.from_file = true;
+    work.path = p.path();
+    work.size = fs::file_size(p.path());
+    account_result(fl, seen, execute_count(std::move(work)));
 }
 
 static bool ignore_entry(const fs::directory_entry &e)
@@ -245,13 +112,10 @@ static void fs_counter(file_list &fl, const char *path)
 {
 	std::map<std::string, bool> seen;
 	fs::path input = path;
-	file_buffer fb;
 
 	if (fs::is_regular_file(input)) {
 		fs::directory_entry entry(input);
-		file_result fr(input.string());
-		if (fs_count_one(fr, entry, seen, fb))
-			fl.emplace_back(std::move(fr));
+		fs_count_one(fl, entry, input.string(), seen);
 	} else if (fs::is_directory(input)) {
 		std::string::size_type base_len;
 		std::string base_path = path;
@@ -265,9 +129,7 @@ static void fs_counter(file_list &fl, const char *path)
 			if (ignore_entry(p) || !fs::is_regular_file(p))
 				continue;
 
-			file_result fr(p.path().string().substr(base_len));
-			if (fs_count_one(fr, p, seen, fb))
-				fl.emplace_back(std::move(fr));
+			fs_count_one(fl, p, p.path().string().substr(base_len), seen);
 		}
 	} else {
 		throw fs::filesystem_error("File type not supported", input, std::error_code());
@@ -301,7 +163,6 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
 		return 0;
 
 	auto type    = classifile(fname);
-	auto handler = get_file_handler(type);
 
 	if (type == file_type::ignore)
 		return 0;
@@ -325,10 +186,13 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
 	buffer = static_cast<const char *>(git_blob_rawcontent(blob));
 	size   = git_blob_rawsize(blob);
 
-	handler(fr, buffer, size);
-	cb_data->fl->emplace_back(std::move(fr));
-
-	git_blob_free(blob);
+    count_work work(fname);
+    work.result = std::move(fr);
+    work.size = size;
+    if (size)
+        work.buffer.assign(buffer, buffer + size);
+    git_blob_free(blob);
+    account_result(*cb_data->fl, cb_data->seen, execute_count(std::move(work)));
 
 	return 0;
 }
