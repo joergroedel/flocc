@@ -1,7 +1,7 @@
 OBJS=$(patsubst %.cc, %.o, $(wildcard *.cc))
 DEPS=$(patsubst %.cc, %.d, $(wildcard *.cc))
 CXX=g++
-CXXFLAGS=-Wall -O3 -std=c++11 -flto
+CXXFLAGS=-Wall -O3 -std=c++11 -flto -pthread
 TARGET=flocc
 MANPAGE=$(TARGET).1
 INSTALL_DIR ?= /usr/local/
@@ -17,7 +17,7 @@ version.h: Makefile
 -include $(DEPS)
 
 $(TARGET): $(OBJS)
-	$(CXX) -flto -o $@ $+ -lstdc++fs -lgit2
+	$(CXX) -flto -pthread -o $@ $+ -lstdc++fs -lgit2
 
 %.d: %.cc version.h
 	g++ -MM -c $(CXXFLAGS) $< > $@
@@ -37,4 +37,6 @@ clean:
 
 .PHONY: check
 check: all
+	$(CXX) $(CXXFLAGS) -I. tests/pool.cc count_pool.o counting.o counters.o md4.o -o /tmp/flocc-pool-check
+	/tmp/flocc-pool-check
 	python3 tests/check.py

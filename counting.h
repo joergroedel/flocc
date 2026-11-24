@@ -3,6 +3,7 @@
 #define FLOCC_COUNTING_H
 
 #include <vector>
+#include <exception>
 #include "counters.h"
 
 struct count_work {
@@ -15,6 +16,7 @@ struct count_work {
     std::string hash;
     std::string error;
     bool hashed = false;
+    std::exception_ptr failure;
 
     explicit count_work(std::string name) : result(std::move(name)) {}
 };
