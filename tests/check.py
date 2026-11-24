@@ -63,6 +63,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'Nothing found.' in run(*opts, 'input/ignored.o')
         error = subprocess.run([binary, *opts, 'missing'], capture_output=True, text=True)
         assert 'Can not access path' in error.stderr
+        recovered = subprocess.run([binary, *opts, '--json', 'recovered.json',
+                                    'missing', 'input/a.c'], capture_output=True, text=True)
+        assert len(json.loads(Path('recovered.json').read_text())) == 1
     subprocess.check_call(['git', 'init', '-q', 'repo'])
     for name in ('a.c', 'b.py', 'duplicate.h', 'empty.txt', 'last.txt'):
         Path('repo', name).write_text(fixtures[name])

@@ -78,7 +78,7 @@ static void record_stop(struct timing &t)
 
 // Only this main-thread collector owns results and duplicate state.
 class count_pipeline {
-    count_pool pool;
+    count_pool &pool;
     file_list &results;
     count_batch staged;
     size_t staged_bytes = 0;
@@ -124,9 +124,16 @@ class count_pipeline {
         staged_bytes = 0;
     }
 public:
-    explicit count_pipeline(file_list &fl, size_t jobs = 1,
-        std::function<count_work(count_work)> executor = execute_count)
-        : pool(jobs, std::move(executor)), results(fl) {}
+    count_pipeline(file_list &fl, count_pool &workers)
+        : pool(workers), results(fl) {}
+
+    ~count_pipeline()
+    {
+        // Failed inputs may still have queued tasks. Drain before reusing
+        // the pool so no completion can leak into the next argument.
+        count_batch discarded;
+        while (pool.take(discarded, true)) {}
+    }
 
     void submit(count_work work)
     {
@@ -176,9 +183,9 @@ static bool ignore_entry(const fs::directory_entry &e)
 	return false;
 }
 
-static void fs_counter(file_list &fl, const char *path, size_t jobs, bool detailed)
+static void fs_counter(file_list &fl, const char *path, count_pool &pool, bool detailed)
 {
-	count_pipeline pipeline(fl, jobs);
+	count_pipeline pipeline(fl, pool);
 	fs::path input = path;
 
 	if (fs::is_regular_file(input)) {
@@ -259,7 +266,7 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
     }
 }
 
-static void git_counter(file_list &fl, const char *repo_path, const char *rev, size_t jobs, bool detailed)
+static void git_counter(file_list &fl, const char *repo_path, const char *rev, count_pool &pool, bool detailed)
 {
     git_check(git_libgit2_init());
     struct git_shutdown {
@@ -280,7 +287,7 @@ static void git_counter(file_list &fl, const char *repo_path, const char *rev, s
     git_tree *raw_tree = nullptr;
     git_check(git_commit_tree(&raw_tree, reinterpret_cast<git_commit *>(commit.get())));
     std::unique_ptr<git_tree, decltype(&git_tree_free)> tree(raw_tree, git_tree_free);
-	count_pipeline pipeline(fl, jobs);
+	count_pipeline pipeline(fl, pool);
     git_walk_cb_data data;
     data.repo = repo.get();
     data.detailed = detailed;
@@ -537,16 +544,19 @@ int main(int argc, char **argv)
 	if (json_file != nullptr)
 		json << "[";
 
+	std::unique_ptr<count_pool> pool;
 	for (auto &a : args) {
 		struct timing timing;
 		file_list fl;
 
 		try {
 			record_start(timing);
+            if (!pool)
+                pool.reset(new count_pool(jobs));
 			if (use_git)
-				git_counter(fl, repo, a.c_str(), jobs, json_file != nullptr);
+				git_counter(fl, repo, a.c_str(), *pool, json_file != nullptr);
 			else
-				fs_counter(fl, a.c_str(), jobs, json_file != nullptr);
+				fs_counter(fl, a.c_str(), *pool, json_file != nullptr);
 			record_stop(timing);
 		} catch (const fs::filesystem_error& f) {
 			std::cerr << "Can not access path " << f.path1() << std::endl;

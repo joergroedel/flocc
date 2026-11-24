@@ -10,13 +10,14 @@ int main()
     std::promise<void> release;
     auto gate = release.get_future().share();
     file_list results;
-    count_pipeline pipeline(results, 2, [&](count_work work) {
+    count_pool workers(2, [&](count_work work) {
         if (work.sequence == 0)
             gate.wait();
         if (work.sequence == 2)
             release.set_value(); // Sequence 1 is already in the completion queue.
         return work;
     });
+    count_pipeline pipeline(results, workers);
     for (size_t i = 0; i < 3; ++i) {
         count_work work("test");
         work.size = 65536; // Submit individually to force out-of-order completion.
@@ -35,16 +36,38 @@ int main()
     assert(!it->duplicate && it->code == 3);
 
     file_list many;
-    count_pipeline batched(many, 1, [](count_work work) {
+    count_pool small_workers(1, [](count_work work) {
         work.result.code = work.sequence + 1;
         return work;
     });
+    count_pipeline batched(many, small_workers);
     for (size_t i = 0; i < 1000; ++i)
         batched.submit(count_work("small"));
     batched.finish();
     assert(many.size() == 1000);
     for (size_t i = 0; i < many.size(); ++i)
         assert(many[i].code == i + 1);
+
+    count_pool reused(2, [](count_work work) {
+        if (work.result.name == "fail")
+            throw std::runtime_error("injected failure");
+        work.result.code = 42;
+        return work;
+    });
+    file_list discarded;
+    try {
+        count_pipeline failed(discarded, reused);
+        failed.submit(count_work("fail"));
+        for (size_t i = 0; i < 100; ++i)
+            failed.submit(count_work("pending"));
+        failed.finish();
+        assert(false);
+    } catch (const std::runtime_error &) {}
+    file_list next;
+    count_pipeline recovered(next, reused);
+    recovered.submit(count_work("success"));
+    recovered.finish();
+    assert(next.size() == 1 && next[0].name == "success" && next[0].code == 42);
 
     // Exercise growing, shrinking, and empty reads on the same worker.
     for (size_t size : {size_t(1), size_t(65536), size_t(0), size_t(10)}) {
