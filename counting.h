@@ -3,8 +3,22 @@
 #define FLOCC_COUNTING_H
 
 #include <vector>
+#include <array>
 #include <exception>
 #include "counters.h"
+
+template<size_t N>
+struct digest_hash {
+    size_t operator()(const std::array<unsigned char, N> &digest) const
+    {
+        size_t value = 2166136261u;
+        for (auto byte : digest)
+            value = (value ^ byte) * 16777619u;
+        return value;
+    }
+};
+
+using content_digest = std::array<unsigned char, 16>;
 
 struct count_work {
     file_result result;
@@ -13,7 +27,7 @@ struct count_work {
     std::string path;
     size_t size = 0;
     std::vector<char> buffer;
-    std::string hash;
+    content_digest hash = {};
     std::string error;
     bool hashed = false;
     std::exception_ptr failure;

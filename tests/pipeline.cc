@@ -21,7 +21,7 @@ int main()
         count_work work("test");
         work.size = 65536; // Submit individually to force out-of-order completion.
         work.hashed = true;
-        work.hash = i == 2 ? "different" : "same";
+        work.hash.fill(i == 2 ? 1 : 0);
         work.result.type = i == 0 ? file_type::c : file_type::c_cpp_header;
         work.result.code = i + 1;
         pipeline.submit(std::move(work));

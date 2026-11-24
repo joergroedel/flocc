@@ -3,6 +3,8 @@
 #include "md4.h"
 #include <functional>
 #include <memory>
+#include <cstring>
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -96,17 +98,22 @@ static file_handler get_file_handler(file_type type)
 	}
 }
 
-static std::string hash_buffer(const char *buffer, size_t size)
+static content_digest hash_buffer(const char *buffer, size_t size)
 {
-	char str[33];
+	content_digest digest;
 	struct hash h;
 
 	md4_init(&h);
-	md4_process(&h, buffer, size);
+    // The hash primitive accepts a 32-bit length; bound each update.
+    while (size) {
+        size_t chunk = std::min(size, size_t(1) << 30);
+        md4_process(&h, buffer, chunk);
+        buffer += chunk;
+        size -= chunk;
+    }
 	md4_finish(&h);
-	md4_to_string(&h, str);
-
-	return std::string(str);
+	std::memcpy(digest.data(), h.h, digest.size());
+	return digest;
 }
 
 // Each pool worker reuses uninitialized storage between filesystem tasks.

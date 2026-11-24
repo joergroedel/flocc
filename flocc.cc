@@ -14,6 +14,9 @@
 #include <cerrno>
 #include <list>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
+#include <algorithm>
 #include <fstream>
 #include <limits>
 
@@ -79,7 +82,7 @@ class count_pipeline {
     file_list &results;
     count_batch staged;
     size_t staged_bytes = 0;
-    std::map<std::string, size_t> seen;
+    std::unordered_map<content_digest, size_t, digest_hash<16>> seen;
 
     void account(count_work work)
     {
@@ -210,7 +213,8 @@ struct git_walk_cb_data {
     git_repository *repo;
     bool detailed;
     count_pipeline *pipeline;
-    std::map<std::string, bool> seen;
+    std::unordered_set<std::array<unsigned char, GIT_OID_RAWSZ>,
+                       digest_hash<GIT_OID_RAWSZ>> seen;
     std::exception_ptr failure;
 };
 
@@ -233,12 +237,12 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
         if (type == file_type::ignore || (!data.detailed && type == file_type::unknown))
             return 0;
         const git_oid *oid = git_tree_entry_id(entry);
-        char hash[GIT_OID_HEXSZ + 1] = {};
-        git_oid_fmt(hash, oid);
+        std::array<unsigned char, GIT_OID_RAWSZ> hash;
+        std::copy(oid->id, oid->id + hash.size(), hash.begin());
         count_work work(name);
         work.result.type = type;
         work.result.duplicate = data.seen.count(hash) != 0;
-        data.seen[hash] = true;
+        data.seen.insert(hash);
         git_blob *raw = nullptr;
         git_check(git_blob_lookup(&raw, data.repo, oid));
         std::unique_ptr<git_blob, decltype(&git_blob_free)> blob(raw, git_blob_free);
