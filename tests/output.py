@@ -45,6 +45,20 @@ def stable(text):
     return re.sub(r'^  T=.*\n', '', text, flags=re.MULTILINE)
 
 
+def check_rules(text):
+    lines = ansi.sub('', text).splitlines()
+    rules = [i for i, line in enumerate(lines) if line.startswith('\u2501')]
+    assert len(rules) == 4
+    rule = lines[rules[0]]
+    assert set(rule) == {'\u2501'}
+    assert all(lines[i] == rule for i in rules)
+    assert all(len(line) == len(rule) for line in lines[rules[0]:rules[-1] + 1])
+    assert 'Files' in lines[rules[0] + 1]
+    assert lines[rules[1] + 1].startswith('  C ')
+    assert lines[rules[2] + 1].startswith('  Total ')
+    assert rules[-1] == len(lines) - 1
+
+
 with tempfile.TemporaryDirectory() as tmp:
     source = Path(tmp, 'sample.c')
     source.write_text('/* comment */\nint x;\n\n')
@@ -54,7 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
     plain = subprocess.check_output([binary, '-j', '1', str(source)],
                                     env=env, text=True)
     assert '\x1b' not in plain
+    check_rules(plain)
     colored = terminal_output(env, str(source))
+    check_rules(colored)
     assert '\x1b[34m' in colored and '\x1b[35m' in colored
     assert '\x1b[1m' in colored
     assert stable(ansi.sub('', colored)) == stable(plain)

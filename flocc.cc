@@ -332,6 +332,14 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 	uint32_t code = 0, comment = 0, whitespace = 0, files = 0, unique_files = 0;
 	std::map<std::string, type_result> results;
 	uint64_t t = timing.stop - timing.start;
+	const int label_width = 20;
+	const int count_width = 12;
+	const int table_width = label_width + 4 * count_width;
+	auto print_rule = [table_width]() {
+		for (int i = 0; i < table_width; ++i)
+			std::cout << u8"\u2501";
+		std::cout << std::endl;
+	};
 
 	for (auto &fr : fl) {
 		if (fr.type == file_type::unknown)
@@ -367,17 +375,18 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 	if (t)
 		print_timing(std::cout, t, unique_files, code + comment + whitespace);
 
+	print_rule();
 	std::cout << std::left;
-	std::cout << std::setw(20) << " ";
+	std::cout << std::setw(label_width) << " ";
 	style.header();
-	std::cout << std::setw(12) << "Files";
-	std::cout << std::setw(12) << "Code";
-	std::cout << std::setw(12) << "Comment";
-	std::cout << std::setw(12) << "Blank";
+	std::cout << std::setw(count_width) << "Files";
+	std::cout << std::setw(count_width) << "Code";
+	std::cout << std::setw(count_width) << "Comment";
+	std::cout << std::setw(count_width) << "Blank";
 	style.reset();
 	std::cout << std::endl;
 
-	std::cout << "  " << std::setw(68) << std::setfill('-') << "" << std::setfill(' ') << std::endl;
+	print_rule();
 
 	for (auto &ft : results) {
 		const auto &type_str = ft.first;
@@ -385,26 +394,27 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 
 		std::cout << "  ";
 		style.label();
-		std::cout << std::setw(18) << type_str;
+		std::cout << std::setw(label_width - 2) << type_str;
 		style.reset();
-		std::cout << std::setw(12) << fr.files;
-		std::cout << std::setw(12) << fr.code;
-		std::cout << std::setw(12) << fr.comment;
-		std::cout << std::setw(12) << fr.whitespace << std::endl;
+		std::cout << std::setw(count_width) << fr.files;
+		std::cout << std::setw(count_width) << fr.code;
+		std::cout << std::setw(count_width) << fr.comment;
+		std::cout << std::setw(count_width) << fr.whitespace << std::endl;
 	}
 
-	std::cout << "  " << std::setw(68) << std::setfill('-') << "" << std::setfill(' ') << std::endl;
+	print_rule();
 
 	style.label();
-	std::cout << std::setw(20) << "  Total";
+	std::cout << std::setw(label_width) << "  Total";
 	style.reset();
 	style.total();
-	std::cout << std::setw(12) << files;
-	std::cout << std::setw(12) << code;
-	std::cout << std::setw(12) << comment;
-	std::cout << std::setw(12) << whitespace;
+	std::cout << std::setw(count_width) << files;
+	std::cout << std::setw(count_width) << code;
+	std::cout << std::setw(count_width) << comment;
+	std::cout << std::setw(count_width) << whitespace;
 	style.reset();
 	std::cout << std::endl;
+	print_rule();
 }
 
 static void print_results_json(std::string arg, file_list &fl, std::ofstream &os)
