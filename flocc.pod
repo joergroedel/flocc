@@ -57,6 +57,8 @@ This is only useful with --git.
 
 Store detailed numbers in JSON format to <file>. This will store detailed
 numbers and the detected language type for every scanned file as JSON data.
+Source paths and entry names use JSON string escaping to preserve quotes,
+backslashes, and control characters.
 
 =item -j <N>
 

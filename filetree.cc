@@ -59,6 +59,23 @@ void file_entry::add_results(file_type type, const loc_result& r)
 	m_results[type] += r;
 }
 
+static void json_string(std::ostream& os, const std::string& value)
+{
+	static const char hex[] = "0123456789abcdef";
+
+	os << '"';
+	for (unsigned char c : value) {
+		if (c == '"' || c == '\\') {
+			os << '\\' << static_cast<char>(c);
+		} else if (c < 0x20) {
+			os << "\\u00" << hex[c >> 4] << hex[c & 0xf];
+		} else {
+			os << static_cast<char>(c);
+		}
+	}
+	os << '"';
+}
+
 void file_entry::jsonize(std::ostream& os, std::string arg)
 {
 	bool first = true;
@@ -67,11 +84,15 @@ void file_entry::jsonize(std::ostream& os, std::string arg)
 	os << "{";
 
 	// Print Argument, if given
-	if (arg.length() > 0)
-		os << "\"Source\":\"" << arg << "\",";
+	if (arg.length() > 0) {
+		os << "\"Source\":";
+		json_string(os, arg);
+		os << ",";
+	}
 
 	// Print type
-	os << "\"Type\":\"" << get_file_type_cstr(m_type) << "\"";
+	os << "\"Type\":";
+	json_string(os, get_file_type_cstr(m_type));
 
 	os << ",\"Results\":[";
 	for (auto &pr : m_results) {
@@ -79,7 +100,9 @@ void file_entry::jsonize(std::ostream& os, std::string arg)
 			os << ",";
 		first = false;
 		os << "{";
-		os << "\"Type\":\"" << get_file_type_cstr(pr.first) << "\",";
+		os << "\"Type\":";
+		json_string(os, get_file_type_cstr(pr.first));
+		os << ",";
 		os << "\"Files\":" << pr.second.files << ",";
 		os << "\"Code\":" << pr.second.code << ",";
 		os << "\"Comment\":" << pr.second.comment << ",";
@@ -95,7 +118,8 @@ void file_entry::jsonize(std::ostream& os, std::string arg)
 			if (!first)
 				os << ",";
 			first = false;
-			os << "\"" << pe.first << "\":";
+			json_string(os, pe.first);
+			os << ":";
 			pe.second.jsonize(os, std::string());
 		}
 		os << "}";

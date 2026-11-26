@@ -66,6 +66,20 @@ with tempfile.TemporaryDirectory() as tmp:
         recovered = subprocess.run([binary, *opts, '--json', 'recovered.json',
                                     'missing', 'input/a.c'], capture_output=True, text=True)
         assert len(json.loads(Path('recovered.json').read_text())) == 1
+    special = '"\\' + ''.join(chr(c) for c in range(1, 32)) + 'é'
+    source = Path('source' + special)
+    directory = 'directory' + special
+    filename = 'file' + special + '.c'
+    (source / directory).mkdir(parents=True)
+    (source / directory / filename).write_text('int escaped;\n')
+    for opts in jobs:
+        run(*opts, '--json', 'escaped.json', str(source))
+        escaped = json.loads(Path('escaped.json').read_text())[0]
+        assert escaped['Source'] == str(source)
+        assert list(escaped['Entries']) == [directory]
+        entries = escaped['Entries'][directory]['Entries']
+        assert list(entries) == [filename]
+        assert entries[filename]['Results'][0]['Code'] == 1
     subprocess.check_call(['git', 'init', '-q', 'repo'])
     for name in ('a.c', 'b.py', 'duplicate.h', 'empty.txt', 'last.txt'):
         Path('repo', name).write_text(fixtures[name])
