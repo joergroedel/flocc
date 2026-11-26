@@ -36,6 +36,16 @@ lookup, and result accounting remain on the main thread.
 
 Run `make check` for the pool, filesystem, and Git regression checks.
 
+The summary uses blue column headings and totals, with magenta language
+names, on color-capable terminals. Colors and bold text use the terminal's
+terminfo capabilities. Redirected or piped output, terminals without color
+support, and unset or unknown `TERM` values produce plain text. Set a
+nonempty `NO_COLOR` environment variable to disable colors.
+
+Building requires the libgit2 and terminfo development libraries (the latter
+is commonly provided by the ncurses development package and linked as
+`-ltinfo`).
+
 Summary mode classifies unknown files but skips reading their contents;
 only supported files participate in summary duplicate detection. Detailed
 JSON continues to include unknown files and their duplicate relationships.

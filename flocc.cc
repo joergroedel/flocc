@@ -34,6 +34,7 @@
 #include "filetree.h"
 #include "counting.h"
 #include "count_pool.h"
+#include "terminal_style.h"
 
 #include "version.h"
 
@@ -325,7 +326,8 @@ static void print_timing(std::ostream &os, uint64_t t,
 	os << ')' << std::endl;
 }
 
-static void print_results_default(std::string arg, file_list &fl, struct timing timing)
+static void print_results_default(std::string arg, file_list &fl, struct timing timing,
+				  const terminal_style &style)
 {
 	uint32_t code = 0, comment = 0, whitespace = 0, files = 0, unique_files = 0;
 	std::map<std::string, type_result> results;
@@ -367,10 +369,13 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 
 	std::cout << std::left;
 	std::cout << std::setw(20) << " ";
+	style.header();
 	std::cout << std::setw(12) << "Files";
 	std::cout << std::setw(12) << "Code";
 	std::cout << std::setw(12) << "Comment";
-	std::cout << std::setw(12) << "Blank" << std::endl;
+	std::cout << std::setw(12) << "Blank";
+	style.reset();
+	std::cout << std::endl;
 
 	std::cout << "  " << std::setw(68) << std::setfill('-') << "" << std::setfill(' ') << std::endl;
 
@@ -378,7 +383,10 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 		const auto &type_str = ft.first;
 		const auto &fr = ft.second;
 
-		std::cout << "  " << std::setw(18) << type_str;
+		std::cout << "  ";
+		style.label();
+		std::cout << std::setw(18) << type_str;
+		style.reset();
 		std::cout << std::setw(12) << fr.files;
 		std::cout << std::setw(12) << fr.code;
 		std::cout << std::setw(12) << fr.comment;
@@ -387,11 +395,16 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 
 	std::cout << "  " << std::setw(68) << std::setfill('-') << "" << std::setfill(' ') << std::endl;
 
+	style.label();
 	std::cout << std::setw(20) << "  Total";
+	style.reset();
+	style.total();
 	std::cout << std::setw(12) << files;
 	std::cout << std::setw(12) << code;
 	std::cout << std::setw(12) << comment;
-	std::cout << std::setw(12) << whitespace << std::endl;
+	std::cout << std::setw(12) << whitespace;
+	style.reset();
+	std::cout << std::endl;
 }
 
 static void print_results_json(std::string arg, file_list &fl, std::ofstream &os)
@@ -545,6 +558,7 @@ int main(int argc, char **argv)
 	if (json_file != nullptr)
 		json << "[";
 
+	terminal_style style;
 	std::unique_ptr<count_pool> pool;
 	for (auto &a : args) {
 		struct timing timing;
@@ -568,7 +582,7 @@ int main(int argc, char **argv)
 		}
 
 		if (json_file == nullptr) {
-			print_results_default(a, fl, timing);
+			print_results_default(a, fl, timing, style);
 		} else {
 			if (!first)
 				json << ",";

@@ -15,6 +15,12 @@ Flocc detects the type of the source files by the file extension.
 
 The directory tree can reside on a file-system or as a git tree-object.
 
+The summary uses blue column headings and totals, and magenta language names,
+with bold text where supported. Styling is enabled only when standard output
+is a terminal whose terminfo entry supports colors. Piped or redirected output
+and terminals with missing, unknown, or non-color TERM entries use plain text.
+JSON output contains no terminal styling.
+
 =head1 OPTIONS
 
 =over
@@ -62,6 +68,20 @@ Traversal, Git object lookup, and result accounting run on the main thread.
 
 Print information about unknown file extensions found. This is mostly
 useful for development and testing of flocc.
+
+=back
+
+=head1 ENVIRONMENT
+
+=over
+
+=item TERM
+
+Selects the terminfo entry used to determine color and text capabilities.
+
+=item NO_COLOR
+
+Set to a nonempty value to disable terminal styling.
 
 =back
 
