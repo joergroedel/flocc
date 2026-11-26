@@ -424,7 +424,8 @@ static void version(void)
 {
 	std::cout << "Fast Lines Of Code Counter (flocc) version " << FLOCC_VERSION << std::endl;
 	std::cout << "Licensed under the GNU General Public License, version 2 or later" << std::endl;
-	std::cout << "Copyright (c) 2021 SUSE" << std::endl;
+	std::cout << "Copyright (c) 2021-2024 SUSE LLC" << std::endl;
+	std::cout << "Copyright (c) 2026 Joerg Roedel <joro@8bytes.org>" << std::endl;
 }
 
 enum {
