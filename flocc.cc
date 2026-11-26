@@ -254,7 +254,7 @@ static int git_tree_walker(const char *root, const git_tree_entry *entry, void *
         const git_oid *oid = git_tree_entry_id(entry);
         std::array<unsigned char, GIT_OID_RAWSZ> hash;
         std::copy(oid->id, oid->id + hash.size(), hash.begin());
-        count_work work(name);
+        count_work work(std::string(root) + name);
         work.result.type = type;
         work.result.duplicate = data.seen.count(hash) != 0;
         data.seen.insert(hash);

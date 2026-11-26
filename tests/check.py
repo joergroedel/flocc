@@ -104,6 +104,36 @@ with tempfile.TemporaryDirectory() as tmp:
         run(*opts, '--repo', 'repo', '--json', 'revisions.json', 'HEAD~1', 'HEAD')
         before, after = json.loads(Path('revisions.json').read_text())
         assert after['Entries']['b.py']['Results'][0]['Code'] == before['Entries']['b.py']['Results'][0]['Code'] + 1
+    nested_files = {
+        'same.c': 'int root_path;\n',
+        'left/same.c': 'int left_path;\nint left_more;\n',
+        'right/deep/same.c': 'int right_path;\nint right_more;\nint right_last;\n',
+        'right/deep/copy.c': 'int left_path;\nint left_more;\n',
+    }
+    for name, content in nested_files.items():
+        path = Path('repo', name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    subprocess.check_call(['git', '-C', 'repo', 'add', '.'])
+    subprocess.check_call(['git', '-C', 'repo', '-c', 'user.name=Test',
+                           '-c', 'user.email=test@example.com', 'commit', '-qm', 'nested'])
+    for opts in jobs:
+        run(*opts, '--repo', 'repo', '--json', 'tree.json', 'HEAD')
+        tree = json.loads(Path('tree.json').read_text())[0]
+        entries = tree['Entries']
+        assert entries['same.c']['Results'][0]['Code'] == 1
+        left = entries['left']
+        deep = entries['right']['Entries']['deep']
+        assert left['Entries']['same.c']['Results'][0]['Code'] == 2
+        assert deep['Entries']['same.c']['Results'][0]['Code'] == 3
+        assert deep['Entries']['copy.c']['Results'][0]['Code'] == 2
+        assert sum(r['Files'] for r in tree['Results']) == 7
+        assert sum(r['Code'] for r in tree['Results']) == 10
+        assert sum(r['Files'] for r in left['Results']) == 1
+        assert sum(r['Code'] for r in left['Results']) == 2
+        for node in (entries['right'], deep):
+            assert sum(r['Files'] for r in node['Results']) == 1
+            assert sum(r['Code'] for r in node['Results']) == 3
     Path('unknown-first').mkdir()
     Path('unknown-first/a.xyz').write_text('int known;\n')
     Path('unknown-first/b.c').write_text('int known;\n')
