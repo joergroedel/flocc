@@ -42,6 +42,9 @@ terminfo capabilities. Redirected or piped output, terminals without color
 support, and unset or unknown `TERM` values produce plain text. Set a
 nonempty `NO_COLOR` environment variable to disable colors.
 
+Human-readable counts and timing figures use commas to separate groups of
+three digits. JSON output keeps unformatted numeric values.
+
 Building requires the libgit2 and terminfo development libraries (the latter
 is commonly provided by the ncurses development package and linked as
 `-ltinfo`).

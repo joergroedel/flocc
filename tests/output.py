@@ -97,4 +97,36 @@ with tempfile.TemporaryDirectory() as tmp:
     empty.mkdir()
     assert terminal_output(env, str(empty)) == 'Nothing found.\n'
 
+    grouped = Path(tmp, 'grouped')
+    grouped.mkdir()
+    large = grouped / 'large.c'
+    large.write_text('int x;\n' * 1_000_001 + '/* comment */\n' * 2345 + '\n' * 1000)
+    for i in range(999):
+        (grouped / ('file%d.c' % i)).write_text('int value%d;\n' % i)
+
+    grouped_plain = subprocess.check_output([binary, '-j', '1', str(grouped)],
+                                            env=env, text=True)
+    grouped_terminal = terminal_output(env, str(grouped))
+    for text in (grouped_plain, grouped_terminal):
+        check_rules(text)
+        lines = ansi.sub('', text).splitlines()
+        assert '  Scanned 1,000 unique files (1,000 total)' in lines
+        for label in ('C', 'Total'):
+            row = next(line.split() for line in lines if line.startswith('  ' + label + ' '))
+            assert row == [label, '1,000', '1,001,000', '2,345', '1,000']
+        for line in lines:
+            if line.startswith('  T='):
+                numbers = re.findall(r'([\d,]+)\.\d+', line)
+                assert len(numbers) == 3
+                for number in numbers:
+                    assert number == format(int(number.replace(',', '')), ',')
+
+    assert terminal_output(env, '--json', str(output), str(grouped)) == ''
+    result = json.loads(output.read_text())[0]
+    counts = result['Results'][0]
+    assert counts['Files'] == 1000 and isinstance(counts['Files'], int)
+    assert counts['Code'] == 1_001_000 and isinstance(counts['Code'], int)
+    assert counts['Comment'] == 2345 and counts['Blank'] == 1000
+    assert result['Entries']['large.c']['Results'][0]['Code'] == 1_000_001
+
 print('Output styling checks passed')

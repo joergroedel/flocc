@@ -21,6 +21,9 @@ is a terminal whose terminfo entry supports colors. Piped or redirected output
 and terminals with missing, unknown, or non-color TERM entries use plain text.
 JSON output contains no terminal styling.
 
+Human-readable counts and timing figures use commas to separate groups of
+three digits. JSON output keeps unformatted numeric values.
+
 =head1 OPTIONS
 
 =over

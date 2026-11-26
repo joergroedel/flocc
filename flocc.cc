@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <fstream>
 #include <limits>
+#include <locale>
 
 #include <sys/types.h>
 #include <sys/time.h>
@@ -39,6 +40,12 @@
 #include "version.h"
 
 namespace fs = std::experimental::filesystem;
+
+class summary_numpunct : public std::numpunct<char> {
+protected:
+	char do_thousands_sep() const override { return ','; }
+	std::string do_grouping() const override { return "\3"; }
+};
 
 struct type_result {
 	uint32_t code = 0;
@@ -332,14 +339,6 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 	uint32_t code = 0, comment = 0, whitespace = 0, files = 0, unique_files = 0;
 	std::map<std::string, type_result> results;
 	uint64_t t = timing.stop - timing.start;
-	const int label_width = 20;
-	const int count_width = 12;
-	const int table_width = label_width + 4 * count_width;
-	auto print_rule = [table_width]() {
-		for (int i = 0; i < table_width; ++i)
-			std::cout << u8"\u2501";
-		std::cout << std::endl;
-	};
 
 	for (auto &fr : fl) {
 		if (fr.type == file_type::unknown)
@@ -368,6 +367,18 @@ static void print_results_default(std::string arg, file_list &fl, struct timing 
 		std::cout << "Nothing found." << std::endl;
 		return;
 	}
+
+	// Allow room for grouping separators and a space between numeric columns.
+	auto largest = std::max({files, code, comment, whitespace});
+	int digits = std::to_string(largest).size();
+	const int label_width = 20;
+	const int count_width = std::max(12, digits + (digits - 1) / 3 + 1);
+	const int table_width = label_width + 4 * count_width;
+	auto print_rule = [table_width]() {
+		for (int i = 0; i < table_width; ++i)
+			std::cout << u8"\u2501";
+		std::cout << std::endl;
+	};
 
 	std::cout << "Results for " << arg << ":" << std::endl;
 	std::cout << "  Scanned " << unique_files << " unique files (" << files << " total)" << std::endl;
@@ -568,6 +579,8 @@ int main(int argc, char **argv)
 	if (json_file != nullptr)
 		json << "[";
 
+	// Only human-readable stdout gets grouping; JSON keeps its own locale.
+	std::cout.imbue(std::locale(std::cout.getloc(), new summary_numpunct));
 	terminal_style style;
 	std::unique_ptr<count_pool> pool;
 	for (auto &a : args) {
