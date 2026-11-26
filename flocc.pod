@@ -71,7 +71,7 @@ Written by Joerg Roedel
 
 =head1 REPORTING BUGS
 
-Please report bugs directly to L<jroedel@suse.de>
+Please report bugs directly to L<joro@8bytes.org>
 
 =head1 COPYRIGHT
 

@@ -6,7 +6,7 @@ namespace reference {
  *
  * Copyright (C) 2021 SUSE
  *
- * Author: Jörg Rödel <jroedel@suse.de>
+ * Author: Jörg Rödel <joro@8bytes.org>
  */
 
 

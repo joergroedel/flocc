@@ -25,7 +25,7 @@ For git mode, do:
 	$ flocc --git v1.0	# v1.0 would be a git-tag
 
 The tool is in its early stages, but already useful. Please report any
-bugs or feature requests to <jroedel@suse.de>.
+bugs or feature requests to <joro@8bytes.org>.
 
 Have a lot of fun!
 
