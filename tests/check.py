@@ -65,9 +65,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(json.loads(Path('result.json').read_text())) == 2
         assert 'Nothing found.' in run(*opts, 'input/ignored.o')
         error = subprocess.run([binary, *opts, 'missing'], capture_output=True, text=True)
+        assert error.returncode != 0
         assert 'Can not access path' in error.stderr
         recovered = subprocess.run([binary, *opts, '--json', 'recovered.json',
                                     'missing', 'input/a.c'], capture_output=True, text=True)
+        assert recovered.returncode != 0
         assert len(json.loads(Path('recovered.json').read_text())) == 1
     special = '"\\' + ''.join(chr(c) for c in range(1, 32)) + 'é'
     source = Path('source' + special)
@@ -153,5 +155,6 @@ with tempfile.TemporaryDirectory() as tmp:
         assert nested['Entries']['child.c']['Results'][0]['Code'] == 1
     error = subprocess.run([binary, '--repo', 'repo', 'not-a-revision'],
                            capture_output=True, text=True)
+    assert error.returncode != 0
     assert 'Error:' in error.stderr
 print('Integration checks passed')

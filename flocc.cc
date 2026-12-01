@@ -507,6 +507,7 @@ int main(int argc, char **argv)
 	bool use_git = false;
 	std::ofstream json;
 	bool first = true;
+	bool failed = false;
 	size_t jobs = std::thread::hardware_concurrency();
 	if (!jobs)
 		jobs = 1;
@@ -593,9 +594,11 @@ int main(int argc, char **argv)
 			record_stop(timing);
 		} catch (const fs::filesystem_error& f) {
 			std::cerr << "Can not access path " << f.path1() << std::endl;
+			failed = true;
 			continue;
 		} catch (const std::exception& e) {
 			std::cerr << "Error: " << e.what() << std::endl;
+			failed = true;
 			continue;
 		}
 
@@ -615,5 +618,5 @@ int main(int argc, char **argv)
 	if (dump_unknown)
 		dump_unknown_exts();
 
-	return 0;
+	return failed ? 1 : 0;
 }
