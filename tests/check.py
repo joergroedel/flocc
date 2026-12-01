@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert entries['a.c']['Results'][0]['Code'] == 1
         assert entries['a.c']['Results'][0]['Comment'] == 1
         assert sum(r['Files'] for r in root['Results']) == 5
+        run(*opts, '--json', 'hidden.json', 'input/.hidden')
+        hidden = json.loads(Path('hidden.json').read_text())[0]
+        assert hidden['Entries']['deep']['Entries']['file.c']['Results'][0]['Code'] == 1
         text = run(*opts, '--dump-unknown', 'input')
         assert '4 unique files (5 total)' in text
         assert '[.xyz]: 1' in text

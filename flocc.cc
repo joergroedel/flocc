@@ -182,13 +182,8 @@ static void fs_count_one(count_pipeline &pipeline, const fs::directory_entry &p,
 
 static bool ignore_entry(const fs::directory_entry &e)
 {
-	for (const auto &c : e.path()) {
-		auto s = c.string();
-		if (s[0] == '.' && s != "." && s != "..")
-			return true;
-	}
-
-	return false;
+	const auto name = e.path().filename().string();
+	return !name.empty() && name[0] == '.' && name != "." && name != "..";
 }
 
 static void fs_counter(file_list &fl, const char *path, count_pool &pool, bool detailed)
