@@ -49,7 +49,7 @@ file_type classifile(std::string path)
 			return file_type::unknown;
 	}
 
-	name = path.substr(0, pos - 1);
+	name = path.substr(0, pos);
 	ext  = path.substr(pos);
 
 	if (ext == ".o")

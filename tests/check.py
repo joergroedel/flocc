@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
         Path('input', name).write_text(content)
     Path('input/.hidden/deep').mkdir(parents=True)
     Path('input/.hidden/deep/file.c').write_text('int hidden;\n')
+    Path('Kconfig.test').write_text('config TEST\n')
     jobs = [[], ['-j', '1'], ['--jobs', '2'], ['-j', '4']] if os.getenv('CHECK_JOBS') else [[]]
     if os.getenv('CHECK_JOBS'):
         for value in ('0', '-1', 'no', '1x', '', '18446744073709551616'):
@@ -54,6 +55,10 @@ with tempfile.TemporaryDirectory() as tmp:
         run(*opts, '--json', 'hidden.json', 'input/.hidden')
         hidden = json.loads(Path('hidden.json').read_text())[0]
         assert hidden['Entries']['deep']['Entries']['file.c']['Results'][0]['Code'] == 1
+        run(*opts, '--json', 'kconfig.json', 'Kconfig.test')
+        kconfig = json.loads(Path('kconfig.json').read_text())[0]
+        assert kconfig['Results'][0]['Type'] == 'Kconfig'
+        assert kconfig['Results'][0]['Code'] == 1
         text = run(*opts, '--dump-unknown', 'input')
         assert '4 unique files (5 total)' in text
         assert '[.xyz]: 1' in text
