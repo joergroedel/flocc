@@ -181,21 +181,21 @@ static void generic_count_source(				 struct file_result &r,
 }
 static size_t perl_strip__END__(const char *buffer, size_t size)
 {
-	const char *pattern = "__END__";
-	size_t pattern_len = 7;
-
-
-	for (size_t ret = 0; ret < size; ++ret) {
-		if (buffer[ret] != '\n')
-			continue;
-
-		auto remain = size - ret - 1;
-
-		if (remain < pattern_len)
+	const size_t pattern_len = 7;
+	for (size_t line = 0; line < size;) {
+		const size_t remaining = size - line;
+		if (remaining >= pattern_len &&
+		    str_eq(buffer + line, "__END__", pattern_len) &&
+		    (remaining == pattern_len || buffer[line + pattern_len] == '\n' ||
+		     (buffer[line + pattern_len] == '\r' &&
+		      (remaining == pattern_len + 1 ||
+		       buffer[line + pattern_len + 1] == '\n'))))
+			return line;
+		const char *newline = static_cast<const char *>(
+			std::memchr(buffer + line, '\n', remaining));
+		if (!newline)
 			break;
-
-		if (str_eq(&buffer[ret + 1], pattern, pattern_len))
-			return ret - 1;
+		line = size_t(newline - buffer) + 1;
 	}
 
 	return size;

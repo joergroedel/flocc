@@ -27,7 +27,7 @@ int main()
     const char *cases[] = {"", "\n", "\n\n", "a", "a\n", "/", "/*",
         "/* long comment */\nint a;", "\"escaped\\\" string\"\n",
         "'''\n\"\"\"comment\n\"\"\"\n", "<!--comment\n-->\n",
-        "=begin\ncomment\n=end\n", "x\n__END__\ndata\n"};
+        "=begin\ncomment\n=end\n"};
     for (auto input : cases)
         check(input);
     check("/*" + std::string(100000, 'a') + "\n*/");
@@ -44,4 +44,15 @@ int main()
             input += alphabet[rng() % alphabet.size()];
         check(input);
     }
+
+    auto check_perl = [](const std::string &input, uint32_t code,
+                         uint32_t blank) {
+        file_result result("test.pl");
+        count_perl(result, input.data(), input.size());
+        assert(result.code == code && result.whitespace == blank);
+    };
+    check_perl("a\n__END__\nignored\n", 1, 0);
+    check_perl("\n__END__\nignored\n", 0, 0);
+    check_perl("__END__\nignored\n", 0, 0);
+    check_perl("a\n__END__suffix\nkeep\n", 3, 0);
 }
