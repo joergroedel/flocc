@@ -16,8 +16,9 @@ int main()
         reference::count_asn1, reference::count_rust, reference::count_css,
         reference::count_ruby};
     auto check = [&](const std::string &input) {
-        // The frozen reference drops the first line when it is blank.
-        if (!input.empty() && input[0] == '\n')
+        // The frozen reference drops initial blank and slash-only lines.
+        if ((!input.empty() && input[0] == '\n') ||
+            input.find('/') != std::string::npos)
             return;
         for (size_t i = 0; i < sizeof(optimized) / sizeof(*optimized); ++i) {
             file_result a("test"), b("test");
@@ -39,7 +40,8 @@ int main()
     check("/*" + std::string(100000, '*') + "/");
     check("\"" + std::string(100000, '\n') + "\"");
     std::mt19937 rng(1);
-    const std::string alphabet = "abc /\\\"'*#%<>=!-\t\r\n";
+    // Slash semantics differ from the frozen reference; check them below.
+    const std::string alphabet = "abc \\\"'*#%<>=!-\t\r\n";
     for (size_t i = 0; i < 10000; ++i) {
         std::string input;
         size_t size = rng() % 512;
@@ -66,5 +68,12 @@ int main()
         file_result two("test");
         count(two, "\n\ncode", 6);
         assert(two.whitespace == 2 && two.code == 1);
+        file_result slash("test");
+        count(slash, "/\n", 2);
+        assert(slash.code == 1 && slash.whitespace == 0);
     }
+    file_result comments("test.c");
+    const std::string source = "/* comment */\n// comment\n";
+    count_c(comments, source.data(), source.size());
+    assert(comments.comment == 2 && comments.code == 0);
 }

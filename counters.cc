@@ -143,7 +143,7 @@ static void generic_count_source(				 struct file_result &r,
 			} else if (c == '\n') {
 				finish_line(r, code, comment, counter);
 				code = comment = false;
-			} else if (!isspace(static_cast<unsigned char>(c)) && c != '/') {
+			} else if (!isspace(static_cast<unsigned char>(c))) {
 				code = true;
 			}
 		} else if (state == STRING) {
