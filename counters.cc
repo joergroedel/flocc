@@ -102,7 +102,7 @@ static void generic_count_source(				 struct file_result &r,
 	bool code = false, comment = false;
 	enum state state = BEGIN;
 	size_t counter = 0, len;
-	char c = 0, lc;
+	char c = 0;
 
 	if (size == 0)
 		return;
@@ -125,7 +125,6 @@ static void generic_count_source(				 struct file_result &r,
             if (index == size)
                 break;
         }
-		lc = c;
 		c  = buffer[index];
 
 		if (state == BEGIN) {
@@ -147,8 +146,12 @@ static void generic_count_source(				 struct file_result &r,
 				code = true;
 			}
 		} else if (state == STRING) {
-			if (c == '"' && lc != '\\') {
-				state = BEGIN;
+			if (c == '"') {
+				size_t backslashes = 0;
+				for (size_t pos = index; pos > 0 && buffer[pos - 1] == '\\'; --pos)
+					++backslashes;
+				if (backslashes % 2 == 0)
+					state = BEGIN;
 			} else if (c == '\n') {
 				finish_line(r, code, comment, counter);
 				comment = false;

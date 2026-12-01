@@ -16,9 +16,10 @@ int main()
         reference::count_asn1, reference::count_rust, reference::count_css,
         reference::count_ruby};
     auto check = [&](const std::string &input) {
-        // The frozen reference drops initial blank and slash-only lines.
+        // The frozen reference differs on blank lines, slashes, and escapes.
         if ((!input.empty() && input[0] == '\n') ||
-            input.find('/') != std::string::npos)
+            input.find('/') != std::string::npos ||
+            input.find('\\') != std::string::npos)
             return;
         for (size_t i = 0; i < sizeof(optimized) / sizeof(*optimized); ++i) {
             file_result a("test"), b("test");
@@ -40,8 +41,8 @@ int main()
     check("/*" + std::string(100000, '*') + "/");
     check("\"" + std::string(100000, '\n') + "\"");
     std::mt19937 rng(1);
-    // Slash semantics differ from the frozen reference; check them below.
-    const std::string alphabet = "abc \\\"'*#%<>=!-\t\r\n";
+    // Exclude characters whose semantics differ from the frozen reference.
+    const std::string alphabet = "abc \"'*#%<>=!-\t\r\n";
     for (size_t i = 0; i < 10000; ++i) {
         std::string input;
         size_t size = rng() % 512;
@@ -76,4 +77,16 @@ int main()
     const std::string source = "/* comment */\n// comment\n";
     count_c(comments, source.data(), source.size());
     assert(comments.comment == 2 && comments.code == 0);
+
+    for (size_t slashes : {size_t(2), size_t(4)}) {
+        std::string escaped = "char *s = \"a" + std::string(slashes, '\\') +
+                              "\";\n// only comment\n";
+        file_result result("test.c");
+        count_c(result, escaped.data(), escaped.size());
+        assert(result.code == 1 && result.comment == 1);
+    }
+    std::string odd = "char *s = \"a\\\"b\";\n// only comment\n";
+    file_result odd_result("test.c");
+    count_c(odd_result, odd.data(), odd.size());
+    assert(odd_result.code == 1 && odd_result.comment == 1);
 }
