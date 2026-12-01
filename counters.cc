@@ -84,9 +84,6 @@ static size_t next_special(const char *buffer, size_t size, char first, char sec
 
 static void finish_line(struct file_result &r, bool &code, bool &comment, size_t &counter)
 {
-	if (counter == 0)
-		return;
-
 	if (code)
 		r.code += 1;
 	else if (comment)

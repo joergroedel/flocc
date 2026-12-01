@@ -16,6 +16,9 @@ int main()
         reference::count_asn1, reference::count_rust, reference::count_css,
         reference::count_ruby};
     auto check = [&](const std::string &input) {
+        // The frozen reference drops the first line when it is blank.
+        if (!input.empty() && input[0] == '\n')
+            return;
         for (size_t i = 0; i < sizeof(optimized) / sizeof(*optimized); ++i) {
             file_result a("test"), b("test");
             optimized[i](a, input.data(), input.size());
@@ -52,7 +55,16 @@ int main()
         assert(result.code == code && result.whitespace == blank);
     };
     check_perl("a\n__END__\nignored\n", 1, 0);
-    check_perl("\n__END__\nignored\n", 0, 0);
+    check_perl("\n__END__\nignored\n", 0, 1);
     check_perl("__END__\nignored\n", 0, 0);
     check_perl("a\n__END__suffix\nkeep\n", 3, 0);
+
+    for (handler count : {count_text, count_c}) {
+        file_result one("test");
+        count(one, "\n", 1);
+        assert(one.whitespace == 1 && one.code == 0);
+        file_result two("test");
+        count(two, "\n\ncode", 6);
+        assert(two.whitespace == 2 && two.code == 1);
+    }
 }
